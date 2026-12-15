@@ -216,20 +216,57 @@ function strategies.wowhead.GetSpellFromTooltip(data)
 end
 
 
--- data type ID comes from the TooltipDataType enum in blizzard's lua:
+-- On retail and MoP Classic, a tooltip carries data saying what it shows (type) and its ID. Reading that
+-- covers any frame that shows a GameTooltip, including other addons' frames, without knowing the frame.
+-- Items are left to GetItemFromTooltip, which uses the item link and keeps its bonus IDs. Units are left
+-- to the NPC and Armory strategies. Types come from the TooltipDataType enum in Blizzard's lua:
 -- https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/TooltipInfoSharedDocumentation.lua
-function strategies.wowhead.GetMountOrToyFromTooltip(data)
-    if not (IsRetail() or IsMop()) or not data.tooltip or not data.tooltip.GetTooltipData then return end
-    local tooltipData = data.tooltip:GetTooltipData()
-    if not tooltipData then return end
+local tooltipDataHandlers = {}
+do
+    local function AddHandler(typeName, handler)
+        local dataType = Enum and Enum.TooltipDataType and Enum.TooltipDataType[typeName]
+        if dataType then tooltipDataHandlers[dataType] = handler end
+    end
+    local function WithType(linkType)
+        return function(tooltipData) return tooltipData.id, linkType end
+    end
 
-    if tooltipData.type == Enum.TooltipDataType.Mount and tooltipData.id then
+    AddHandler("Spell", WithType("spell"))
+    AddHandler("UnitAura", WithType("spell"))
+    AddHandler("Currency", WithType("currency"))
+    AddHandler("Achievement", WithType("achievement"))
+    AddHandler("Quest", WithType("quest"))
+    AddHandler("Toy", WithType("item"))
+    AddHandler("Mount", function(tooltipData)
         return select(2, C_MountJournal.GetMountInfoByID(tooltipData.id)), "spell"
-    end
+    end)
+    -- the ID of a pet in the pet journal is its pet GUID, Wowhead lists pets by their NPC
+    AddHandler("CompanionPet", function(tooltipData)
+        if type(tooltipData.id) ~= "string" then return end
+        local speciesID = C_PetJournal.GetPetInfoByPetID(tooltipData.id)
+        if not speciesID then return end
+        return select(4, C_PetJournal.GetPetInfoBySpeciesID(speciesID)), "npc"
+    end)
+    -- world objects such as chests, herbs and ore: the ID is the sixth part of the GUID, like for NPCs
+    AddHandler("Object", function(tooltipData)
+        local guid = tooltipData.guid
+        if type(guid) ~= "string" or not guid:find("^GameObject%-") then return end
+        return select(6, strsplit("-", guid)), "object"
+    end)
+end
 
-    if tooltipData.type == Enum.TooltipDataType.Toy and tooltipData.id then
-        return tooltipData.id, "item"
-    end
+function strategies.wowhead.GetFromTooltipData(data)
+    if not (IsRetail() or IsMop()) or not data.tooltip or not data.tooltip.GetTooltipData then return end
+    -- in combat the data can be secret, and touching secret values from addon code throws
+    local ok, id, linkType = pcall(function()
+        local tooltipData = data.tooltip:GetTooltipData()
+        if not tooltipData or IsSecret(tooltipData.type) or IsSecret(tooltipData.id) or IsSecret(tooltipData.guid) then return end
+        local handler = tooltipDataHandlers[tooltipData.type]
+        if not handler then return end
+        return handler(tooltipData)
+    end)
+    if not ok or not id then return end
+    return id, linkType
 end
 
 
