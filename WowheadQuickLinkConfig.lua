@@ -77,6 +77,10 @@ local function SetUrl()
 end
 
 
+-- close on Escape like Blizzard's windows, also while no edit box has focus
+table.insert(UISpecialFrames, "WowheadQuickLinkConfig_Frame")
+
+
 SLASH_WOWHEAD_QUICK_LINK1 = "/wql"
 SLASH_WOWHEAD_QUICK_LINK2 = "/wowheadquicklink"
 SlashCmdList["WOWHEAD_QUICK_LINK"] = function(message, editBox)
