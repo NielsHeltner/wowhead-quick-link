@@ -1,9 +1,8 @@
 local addonName, nameSpace = ...
-local IsRetail, IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsRetail, nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
+local IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
 
-if IsRetail() then
-    nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
-end
+-- the regular site, also for any game version without its own section below
+nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
 if IsClassic() then
     nameSpace.baseWowheadUrl = "https://%swowhead.com/classic/%s=%s%s"
 end
