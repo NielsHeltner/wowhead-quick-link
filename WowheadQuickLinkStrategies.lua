@@ -145,11 +145,34 @@ function strategies.armory.GetArmoryFromLfgApplicant(data)
 end
 
 
+-- Bonus IDs decide which version of an item a link is (item level, upgrade track, sockets, tertiary
+-- stats...), so pass them on for Wowhead to show that exact version. In an item string, field 13 is
+-- the number of bonus IDs and the bonus IDs follow it: https://warcraft.wiki.gg/wiki/ItemLink
+local function GetItemVariant(link)
+    if not IsRetail() or IsForever() then return "" end
+    local itemString = link:match("item:([^|]+)")
+    if not itemString then return "" end
+    local fields = { strsplit(":", itemString) }
+    local numBonusIDs = tonumber(fields[13]) or 0
+    local bonusIDs = {}
+    for i = 14, 13 + numBonusIDs do
+        if tonumber(fields[i]) then
+            table.insert(bonusIDs, fields[i])
+        end
+    end
+    if #bonusIDs == 0 then return "" end
+    return "&bonus=" .. table.concat(bonusIDs, ":")
+end
+
+
 local function GetFromLink(link)
     if not link then return end
     local _, _, linkType, id = link:find("%|?H?(%a+):(%d+):")
     if linkType == "azessence" then return id end
     if linkType == "questie" then return id, "quest" end
+    if linkType == "item" then
+        id = id .. GetItemVariant(link)
+    end
     return id, linkType
 end
 
