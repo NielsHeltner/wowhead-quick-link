@@ -31,7 +31,7 @@ end
 
 
 local function CreateUrl(dataSources, strategies)
-    for _, strategy in pairs(strategies) do
+    for _, strategy in ipairs(strategies) do
         local header, url = strategy(dataSources)
         if header and url then
             ShowUrlPopup(header, url)

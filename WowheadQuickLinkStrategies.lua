@@ -1,13 +1,13 @@
 local addonName, nameSpace = ...
 local IsRetail, IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsRetail, nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
-nameSpace.strategies = {}
-nameSpace.altStrategies = {}
 local strategies = {
     wowhead = {},
     wowheadAzEs = {},
     wowheadTradingPostActivity = {},
     armory = {}
 }
+-- filled in at the end of the file from strategyOrder
+local orderedStrategies = {}
 local tooltipStates = {}
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
@@ -39,8 +39,8 @@ local regions = {
 }
 
 
-function nameSpace.strategies.GetWowheadUrl(dataSources)
-    for _, strategy in pairs(strategies.wowhead) do
+local function GetWowheadUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowhead) do
         local id, linkType = strategy(dataSources)
         if id and linkType then
             local typeStr
@@ -56,8 +56,8 @@ function nameSpace.strategies.GetWowheadUrl(dataSources)
 end
 
 
-function nameSpace.strategies.GetWowheadAzEsUrl(dataSources)
-    for _, strategy in pairs(strategies.wowheadAzEs) do
+local function GetWowheadAzEsUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowheadAzEs) do
         local id = strategy(dataSources)
         if id then
             return "Wowhead Azerite Essence",
@@ -66,8 +66,8 @@ function nameSpace.strategies.GetWowheadAzEsUrl(dataSources)
     end
 end
 
-function nameSpace.strategies.GetWowheadTradingPostActivityUrl(dataSources)
-    for _, strategy in pairs(strategies.wowheadTradingPostActivity) do
+local function GetWowheadTradingPostActivityUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowheadTradingPostActivity) do
         local id = strategy(dataSources)
         if id then
             return "Wowhead Trading Post Activity",
@@ -76,9 +76,9 @@ function nameSpace.strategies.GetWowheadTradingPostActivityUrl(dataSources)
     end
 end
 
-function nameSpace.strategies.GetArmoryUrl(dataSources)
+local function GetArmoryUrl(dataSources)
     if IsRetail() and not IsForever() then
-        for _, strategy in pairs(strategies.armory) do
+        for _, strategy in ipairs(orderedStrategies.armory) do
             local _, locale, realm, name = strategy(dataSources)
             if locale and realm and name then
                 return "Armory", string.format(nameSpace.baseArmoryUrl, locale, realm, name)
@@ -88,9 +88,9 @@ function nameSpace.strategies.GetArmoryUrl(dataSources)
 end
 
 
-function nameSpace.altStrategies.GetRaiderIoUrl(dataSources)
+local function GetRaiderIoUrl(dataSources)
     if IsRetail() and not IsForever() then
-        for _, strategy in pairs(strategies.armory) do
+        for _, strategy in ipairs(orderedStrategies.armory) do
             local region, _, realm, name = strategy(dataSources)
             if region and realm and name then
                 return "Raider.IO", string.format(nameSpace.baseRaiderIoUrl, region, realm, name)
@@ -577,6 +577,84 @@ function strategies.wowheadTradingPostActivity.GetTradingPostActivityFromTracker
     local parent = data.focus:GetParent()
     if (parent and parent.parentModule and parent.parentModule:GetName() == "MonthlyActivitiesObjectiveTracker" and parent.id) then return parent.id end
 end
+
+-- Strategies are tried in this order and the first one that finds something wins. A plain pairs() over
+-- the strategy tables would visit them in hash order, which shifts whenever one is added or renamed.
+-- Strategies for a specific frame under the mouse come first, then what the tooltip shows, then frames
+-- that merely carry a generic field such as itemID. NPCs from the tooltip come last, as a unit tooltip is
+-- the one most likely to still be fading out from something else.
+local strategyOrder = {
+    wowhead = {
+        -- specific frames
+        "GetQuestFromQuestieTracker",
+        "GetQuestFromQuestieFrame",
+        "GetFromMistsWatchTitleFocus",
+        "GetQuestFromClassicLogTitleFocus",
+        "GetRuneEnchantmentFromRuneFocus",
+        "GetTrackerFromFocus",
+        "GetQuestFromRetailQuestLog",
+        "GetAchievementFromFocus",
+        "GetKrowisAchievementFromFocus",
+        "GetAuraFromInstanceID",
+        "GetLearntMountFromFocus",
+        "GetBattlePetFromFocus",
+        "GetBattlePetFromFloatingTooltip",
+        "GetBattlePetFromAuctionHouse",
+        "GetItemFromAuctionHouseClassic",
+        "GetTransmogCollectionItemFromFocus",
+        "GetTransmogSetItemFromFocus",
+        "GetRecipeFromFocus",
+        "GetRetailFactionFromFocus",
+        "GetClassicMistsFactionFromFocus",
+        "GetRetailCurrencyInTabFromFocus",
+        "GetClassicMistsCurrencyInTabFromFocus",
+        "GetCurrencyInVendorFromFocus",
+        "GetCurrencyInVendorBottomFromFocus",
+        "GetConduitFromTree",
+        "GetConduitFromList",
+        -- what the tooltip shows
+        "GetHyperlinkFromTooltip",
+        "GetItemFromTooltip",
+        "GetAuraFromTooltip",
+        "GetSpellFromTooltip",
+        "GetFromTooltipData",
+        -- frames with a generic field
+        "GetQuestFromFocus",
+        "GetSpellFromFocus",
+        "GetToyCollectionItemFromFocus",
+        -- units in the tooltip
+        "GetNpcFromTooltip",
+    },
+    wowheadAzEs = {
+        "GetAzEsFromNeckList",
+        "GetAzEsFromNeckSlot",
+        "GetAzEsHyperlinkFromTooltip",
+    },
+    wowheadTradingPostActivity = {
+        "GetTradingPostActivity",
+        "GetTradingPostActivityFromTracker",
+    },
+    armory = {
+        "GetArmoryFromLfgLeader",
+        "GetArmoryFromLfgApplicant",
+        "GetArmoryFromTooltip",
+    },
+}
+
+for group, names in pairs(strategyOrder) do
+    orderedStrategies[group] = {}
+    for _, name in ipairs(names) do
+        table.insert(orderedStrategies[group], assert(strategies[group][name], "strategyOrder lists an unknown strategy: " .. name))
+    end
+    for name in pairs(strategies[group]) do
+        assert(tContains(names, name), "strategy missing from strategyOrder: " .. name)
+    end
+end
+
+-- Wowhead first, the Armory only when nothing on Wowhead matched
+nameSpace.strategies = { GetWowheadUrl, GetWowheadAzEsUrl, GetWowheadTradingPostActivityUrl, GetArmoryUrl }
+nameSpace.altStrategies = { GetRaiderIoUrl }
+
 
 local function HookTooltip(tooltip)
     tooltipStates[tooltip] = {}
