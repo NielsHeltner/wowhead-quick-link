@@ -1,5 +1,5 @@
 ## Interface: 20506
-## Version: 2.16.10
+## Version: @project-version@
 ## Title: Wowhead Quick Link
 ## Notes: Mouse over and press CTRL-C on (almost) anything to generate a Wowhead link.
 ## Author: Blur
