@@ -5,6 +5,17 @@
 ## Author: Blur
 ## SavedVariables: WowheadQuickLinkCfg
 ## X-Curse-Project-ID: 326804
+## Category-enUS: Other
+## Category-deDE: Anderes
+## Category-esES: Otros
+## Category-esMX: Otros
+## Category-frFR: Autre
+## Category-itIT: Altro
+## Category-koKR: 기타
+## Category-ptBR: Outro
+## Category-ruRU: Другое
+## Category-zhCN: 其它
+## Category-zhTW: 其他
 
 WowheadQuickLinkConfig.xml
 WowheadQuickLinkConfig.lua
