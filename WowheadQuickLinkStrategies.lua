@@ -611,6 +611,8 @@ eventHookFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 
 eventHookFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_ENTERING_WORLD" then
+        -- this event fires on every loading screen, but hooks stack, so only hook once
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         HookTooltip(GameTooltip)
         HookTooltip(ItemRefTooltip)
     end
