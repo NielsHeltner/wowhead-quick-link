@@ -31,6 +31,18 @@ local function HandleDefaultBindings(binding_name, default_key)
 end
 
 
+local function SetDefaultBindings()
+    -- first value is the name attribute of each from Bindings.xml
+    HandleDefaultBindings("WOWHEAD_QUICK_LINK_NAME", "CTRL-C")
+    HandleDefaultBindings("WOWHEAD_QUICK_LINK_RAIDERIO_NAME", "CTRL-SHIFT-C")
+
+    SaveBindings(GetCurrentBindingSet())
+
+    -- prevent setup from running again
+    WowheadQuickLinkCfg.default_bindings_set = true
+end
+
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
@@ -45,21 +57,19 @@ frame:SetScript("OnEvent", function(self, event, arg1)
         end
         frame:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
+        frame:UnregisterEvent("PLAYER_LOGIN")
         -- check if binding setup has run before
         if WowheadQuickLinkCfg.default_bindings_set == nil then
-            -- hasn't run before, so run it
-
-            -- first value is the name attribute of each from Bindings.xml
-            HandleDefaultBindings("WOWHEAD_QUICK_LINK_NAME", "CTRL-C")
-            HandleDefaultBindings("WOWHEAD_QUICK_LINK_RAIDERIO_NAME", "CTRL-SHIFT-C")
-
-            SaveBindings(GetCurrentBindingSet())
-
-            -- prevent setup from running again
-            WowheadQuickLinkCfg.default_bindings_set = true
+            -- bindings can't be changed in combat (e.g. after a /reload mid-fight), so wait until it ends
+            if InCombatLockdown() then
+                frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+            else
+                SetDefaultBindings()
+            end
         end
-
-        frame:UnregisterEvent("PLAYER_LOGIN")
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        frame:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        SetDefaultBindings()
     end
 end)
 
