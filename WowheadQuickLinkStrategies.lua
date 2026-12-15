@@ -211,8 +211,12 @@ end
 
 
 function strategies.wowhead.GetAuraFromInstanceID(data)
-    if not data.focus.auraInstanceID or not data.focus.unit then return end
-    local spellId = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, data.focus.unit, data.focus.auraInstanceID)
+    if not data.focus.auraInstanceID then return end
+    -- party and raid frame buffs keep the unit on the unit frame they belong to
+    local parent = data.focus.GetParent and data.focus:GetParent()
+    local unit = data.focus.unit or (parent and parent.displayedUnit)
+    if not unit then return end
+    local spellId = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, data.focus.auraInstanceID)
     if not spellId then return end
     return spellId, "spell"
 end
@@ -693,6 +697,13 @@ local function HookTooltip(tooltip)
             tooltipStates[tooltip].aura = select(10, UnitAura(unit, index, filter))
         end
     end) end
+
+    -- party and raid frames, nameplates and many unit frame addons show auras by their instance ID
+    for _, method in ipairs({ "SetUnitAuraByAuraInstanceID", "SetUnitBuffByAuraInstanceID", "SetUnitDebuffByAuraInstanceID" }) do
+        if tooltip[method] then hooksecurefunc(tooltip, method, function(tooltip, unit, auraInstanceID)
+            tooltipStates[tooltip].aura = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, auraInstanceID)
+        end) end
+    end
 
     tooltip:HookScript("OnTooltipCleared", function(tooltip)
         tooltipStates[tooltip] = {}
