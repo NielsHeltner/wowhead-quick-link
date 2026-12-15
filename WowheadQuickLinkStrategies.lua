@@ -690,7 +690,9 @@ local strategyOrder = {
 for group, names in pairs(strategyOrder) do
     orderedStrategies[group] = {}
     for _, name in ipairs(names) do
-        table.insert(orderedStrategies[group], assert(strategies[group][name], "strategyOrder lists an unknown strategy: " .. name))
+        -- assert also returns the message, which table.insert would take as a position
+        local strategy = assert(strategies[group][name], "strategyOrder lists an unknown strategy: " .. name)
+        table.insert(orderedStrategies[group], strategy)
     end
     for name in pairs(strategies[group]) do
         assert(tContains(names, name), "strategy missing from strategyOrder: " .. name)
