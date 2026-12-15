@@ -500,9 +500,13 @@ function strategies.wowhead.GetTransmogSetItemFromFocus(data)
     local selectedStyle = WardrobeCollectionFrame.tooltipSourceIndex
 
     local appearanceSources = C_TransmogCollection.GetAppearanceSources(selectedAppearance)
-    CollectionWardrobeUtil.SortSources(appearanceSources, appearanceID, data.focus.sourceID)
+    if not appearanceSources then return end
+    CollectionWardrobeUtil.SortSources(appearanceSources, selectedAppearance, data.focus.sourceID)
 
-    return appearanceSources[selectedStyle].itemID, "item"
+    -- the same index Blizzard's tooltip uses when cycling through the sources
+    local source = appearanceSources[CollectionWardrobeUtil.GetValidIndexForNumSources(selectedStyle, #appearanceSources)]
+    if not source then return end
+    return source.itemID, "item"
 end
 
 
