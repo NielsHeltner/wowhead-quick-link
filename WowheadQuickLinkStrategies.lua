@@ -244,9 +244,21 @@ function strategies.wowhead.GetQuestFromClassicLogTitleFocus(data)
     return questID, "quest"
 end
 
+-- Since Questie 12.16.0 on Forever, a secure button sits over the hovered tracker line and takes the
+-- mouse focus from it. The button is anchored to the line it covers.
+local function GetQuestieTrackerLine(focus)
+    if focus.GetName and focus:GetName() == "Questie_QuestLogButton" then
+        local _, line = focus:GetPoint(1)
+        return line
+    end
+    return focus
+end
+
 function strategies.wowhead.GetQuestFromQuestieTracker(data)
-    if not ((IsClassic() or IsBCC() or IsMop() or IsForever()) and data.focus.Quest and type(data.focus.Quest) == "table") then return end
-    return data.focus.Quest.Id, "quest"
+    if not (IsClassic() or IsBCC() or IsMop() or IsForever()) then return end
+    local line = GetQuestieTrackerLine(data.focus)
+    if not (line and type(line.Quest) == "table") then return end
+    return line.Quest.Id, "quest"
 end
 
 function strategies.wowhead.GetQuestFromQuestieFrame(data)
