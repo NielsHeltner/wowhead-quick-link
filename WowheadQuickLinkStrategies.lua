@@ -475,8 +475,10 @@ end
 
 function strategies.wowhead.GetItemFromAuctionHouseClassic(data)
     if not (IsClassic() or IsBCC() or IsMop()) then return end
-    if not data.focus.itemIndex or (not data.focus.GetParent and not data.focus:GetParent().itemIndex) then return end
-    local index = data.focus.itemIndex or data.focus:GetParent().itemIndex
+    -- the row, or a part of it such as the item's icon
+    local parent = data.focus.GetParent and data.focus:GetParent()
+    local index = data.focus.itemIndex or (parent and parent.itemIndex)
+    if not index then return end
     local link = GetAuctionItemLink("list", index)
     local id, linkType = GetFromLink(link)
     if linkType == "battlepet" then
@@ -542,9 +544,15 @@ end
 
 
 function strategies.wowhead.GetClassicMistsCurrencyInTabFromFocus(data)
-    if IsRetail() or (data.focus.isUnused == nil or (not data.focus.GetParent and data.focus:GetParent().isUnused == nil)) then return end
-    local index = data.focus.index or data.focus:GetParent().index
-    local link = C_CurrencyInfo.GetCurrencyListLink(index)
+    if IsRetail() then return end
+    -- the row, or a part of it such as the currency's icon
+    local row = data.focus
+    if row.isUnused == nil then
+        row = data.focus.GetParent and data.focus:GetParent()
+        if not row or row.isUnused == nil then return end
+    end
+    if not row.index then return end
+    local link = C_CurrencyInfo.GetCurrencyListLink(row.index)
     return GetFromLink(link)
 end
 
