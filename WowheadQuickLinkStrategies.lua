@@ -100,18 +100,25 @@ local function GetRaiderIoUrl(dataSources)
 end
 
 
-local function GetFromNameAndRealm(name, realm)
-    if not realm or realm == '' then
+-- Armory and Raider.IO URLs use the realm's slug: lowercase, spaces as hyphens, apostrophes and hyphens
+-- dropped ("Area 52" -> area-52, "Lightning's Blade" -> lightnings-blade, "Azjol-Nerub" -> azjolnerub).
+-- Unit names carry the realm without spaces or hyphens ("Area52", "Lightning'sBlade", "AzjolNerub"). For
+-- the player's own realm the real name is known; for others, word breaks are guessed from capitals and
+-- digits, which can't tell a hyphen from a space, so a realm like Azjol-Nerub comes out as azjol-nerub.
+local function GetRealmSlug(realm)
+    if not realm or realm == "" or realm == GetNormalizedRealmName() then
         realm = GetRealmName()
+    else
+        -- a capital after a lowercase letter starts a new word, but not after an apostrophe (Kel'Thuzad)
+        realm = realm:gsub("(%l)(%u)", "%1 %2"):gsub("(%a)(%d)", "%1 %2"):gsub("(%d)(%a)", "%1 %2")
     end
-    if realm:find("'") then
-        realm = realm:gsub("'", ""):lower()
-    end
-    realm = realm:gsub(" ", "-")
-    local index = realm:find("%a%u")
-    if index then
-        realm = realm:sub(1, index) .. "-" .. realm:sub(index + 1)
-    end
+    realm = realm:gsub("['%-]", ""):gsub("%s+", "-")
+    return realm:lower()
+end
+
+
+local function GetFromNameAndRealm(name, realm)
+    realm = GetRealmSlug(realm)
     local region = GetCurrentRegion()
     local locale = GetLocale()
     local isEu = region == 3
