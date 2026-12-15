@@ -177,8 +177,23 @@ local function GetFromLink(link)
 end
 
 
-function strategies.wowhead.GetHyperlinkFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+-- The hooked state of the tooltips that describe what the mouse is on. ItemRefTooltip, the window a
+-- clicked chat link opens, stays open, so it only counts while the mouse is over it. GameTooltip counts
+-- unless GetDataSources found it stale.
+local function GetActiveTooltipStates(data)
+    local states = {}
+    if ItemRefTooltip:IsShown() and ItemRefTooltip:IsMouseOver() and tooltipStates[ItemRefTooltip] then
+        table.insert(states, tooltipStates[ItemRefTooltip])
+    end
+    if data.tooltip and tooltipStates[data.tooltip] then
+        table.insert(states, tooltipStates[data.tooltip])
+    end
+    return states
+end
+
+
+function strategies.wowhead.GetHyperlinkFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.hyperlink then
             return GetFromLink(tooltip.hyperlink)
         end
@@ -186,8 +201,8 @@ function strategies.wowhead.GetHyperlinkFromTooltip()
 end
 
 
-function strategies.wowhead.GetAuraFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+function strategies.wowhead.GetAuraFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.aura then
             return tooltip.aura, "spell"
         end
@@ -555,8 +570,8 @@ function strategies.wowheadAzEs.GetAzEsFromNeckSlot(data)
 end
 
 
-function strategies.wowheadAzEs.GetAzEsHyperlinkFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+function strategies.wowheadAzEs.GetAzEsHyperlinkFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.hyperlink then
             local id, linkType = GetFromLink(tooltip.hyperlink)
             if id and not linkType then
