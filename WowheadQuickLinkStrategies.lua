@@ -11,6 +11,19 @@ local tooltipStates = {}
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
 end
+
+-- In combat, aura data can be secret, and touching it from addon code throws. The tooltip hook
+-- runs on every tooltip refresh, so do the whole read inside pcall and give up quietly instead.
+local function GetAuraSpellId(getAuraData, ...)
+    local ok, spellId = pcall(function(...)
+        local aura = getAuraData(...)
+        if aura and not IsSecret(aura.spellId) then
+            return aura.spellId
+        end
+    end, ...)
+    if ok then return spellId end
+end
+
 local regions = {
     [1] = "us",
     [2] = "kr",
@@ -155,9 +168,9 @@ end
 
 function strategies.wowhead.GetAuraFromInstanceID(data)
     if not data.focus.auraInstanceID or not data.focus.unit then return end
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, data.focus.unit, data.focus.auraInstanceID)
-    if not ok or not aura or IsSecret(aura.spellId) then return end
-    return aura.spellId, "spell"
+    local spellId = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, data.focus.unit, data.focus.auraInstanceID)
+    if not spellId then return end
+    return spellId, "spell"
 end
 
 
@@ -494,6 +507,7 @@ end
 local function HookTooltip(tooltip)
     tooltipStates[tooltip] = {}
     hooksecurefunc(tooltip, "SetHyperlink", function(tooltip, hyperlink)
+        if IsSecret(hyperlink) then return end
         tooltipStates[tooltip].hyperlink = hyperlink
     end)
 
@@ -507,11 +521,7 @@ local function HookTooltip(tooltip)
 
     if tooltip.SetUnitAura then hooksecurefunc(tooltip, "SetUnitAura", function(tooltip, unit, index, filter)
         if IsRetail() then
-            -- Auras can't be read while secret in a tainted context; skip instead of erroring
-            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
-            if ok and aura and not IsSecret(aura.spellId) then
-                tooltipStates[tooltip].aura = aura.spellId
-            end
+            tooltipStates[tooltip].aura = GetAuraSpellId(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
         else
             tooltipStates[tooltip].aura = select(10, UnitAura(unit, index, filter))
         end
