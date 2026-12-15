@@ -1,16 +1,49 @@
 local addonName, nameSpace = ...
+
+
+-- Game flavor checks, shared with the other files through the addon namespace. None of these change while
+-- the game runs, so they are worked out once.
+local isRetail = WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
+local isClassic = WOW_PROJECT_ID == WOW_PROJECT_CLASSIC
+local isBCC = WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC
+local isMop = WOW_PROJECT_ID == WOW_PROJECT_MISTS_CLASSIC
+-- WoW Forever runs on the retail client (same WOW_PROJECT_ID), so tell it apart by interface version
+local tocVersion = select(4, GetBuildInfo())
+local isForever = tocVersion >= 16000 and tocVersion < 20000
+
+function nameSpace.IsRetail() return isRetail end
+function nameSpace.IsClassic() return isClassic end
+function nameSpace.IsBCC() return isBCC end
+function nameSpace.IsMop() return isMop end
+function nameSpace.IsForever() return isForever end
+
+
+local function HandleDefaultBindings(binding_name, default_key)
+    -- get existing binding info
+    local bind1, bind2 = GetBindingKey(binding_name)
+    local action = GetBindingAction(default_key)
+
+    -- check if binds have been set by the user or the default key is used anywhere else
+    if bind1 == nil and bind2 == nil and action == "" then
+        -- neither bind has been set by the user and the default key isn't in use, so set the default key
+        SetBinding(default_key, binding_name)
+    end
+end
+
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 
 frame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == "WowheadQuickLink" then
+    if event == "ADDON_LOADED" and arg1 == addonName then
         if WowheadQuickLinkCfg == nil then
             WowheadQuickLinkCfg = {
                 prefix = "",
                 suffix = ""
             }
         end
+        frame:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         -- check if binding setup has run before
         if WowheadQuickLinkCfg.default_bindings_set == nil then
@@ -30,44 +63,6 @@ frame:SetScript("OnEvent", function(self, event, arg1)
     end
 end)
 
-function HandleDefaultBindings(binding_name, default_key)
-    -- get existing binding info
-    local bind1, bind2 = GetBindingKey(binding_name)
-    local action = GetBindingAction(default_key)
-
-    -- check if binds have been set by the user or the default key is used anywhere else
-    if bind1 == nil and bind2 == nil and action == "" then
-        -- neither bind has been set by the user and the default key isn't in use, so set the default key
-        SetBinding(default_key, binding_name)
-    end
-end
-
-
-function IsRetail()
-    return WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
-end
-
-
-function IsClassic()
-    return WOW_PROJECT_ID == WOW_PROJECT_CLASSIC
-end
-
-
-function IsBCC()
-    return WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC
-end
-
-
-function IsMop()
-    return WOW_PROJECT_ID == WOW_PROJECT_MISTS_CLASSIC
-end
-
-
--- WoW Forever runs on the retail client (same WOW_PROJECT_ID), so tell it apart by interface version
-function IsForever()
-    local toc = select(4, GetBuildInfo())
-    return toc >= 16000 and toc < 20000
-end
 
 local function Hide()
     WowheadQuickLinkConfig_Frame:Hide()

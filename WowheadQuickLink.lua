@@ -1,4 +1,6 @@
 local addonName, nameSpace = ...
+local IsRetail, IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsRetail, nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
+
 if IsRetail() then
     nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
 end
@@ -24,7 +26,7 @@ local popupText = "%s Link\nCTRL-C to copy"
 
 
 local function ShowUrlPopup(header, url)
-    StaticPopup_Show("WowheadQuickLinkUrl", header, _, url)
+    StaticPopup_Show("WowheadQuickLinkUrl", header, nil, url)
 end
 
 

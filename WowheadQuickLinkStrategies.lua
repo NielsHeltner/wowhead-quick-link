@@ -1,4 +1,5 @@
 local addonName, nameSpace = ...
+local IsRetail, IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsRetail, nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
 nameSpace.strategies = {}
 nameSpace.altStrategies = {}
 local strategies = {
@@ -10,6 +11,11 @@ local strategies = {
 local tooltipStates = {}
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
+end
+
+local function CheckFrameName(name, data)
+    if not name or not data.focus or not data.focus.GetName or not data.focus:GetName() then return false end
+    return string.find(data.focus:GetName(), name)
 end
 
 -- In combat, aura data can be secret, and touching it from addon code throws. The tooltip hook
@@ -35,16 +41,16 @@ local regions = {
 
 function nameSpace.strategies.GetWowheadUrl(dataSources)
     for _, strategy in pairs(strategies.wowhead) do
-        local id, type = strategy(dataSources)
-        if id and type then
+        local id, linkType = strategy(dataSources)
+        if id and linkType then
             local typeStr
-            if type == "npc" then
-                typeStr = type:upper()
+            if linkType == "npc" then
+                typeStr = linkType:upper()
             else
-                typeStr = type:sub(1, 1):upper() .. type:sub(2)
+                typeStr = linkType:sub(1, 1):upper() .. linkType:sub(2)
             end
             return "Wowhead " .. typeStr,
-                string.format(nameSpace.baseWowheadUrl, WowheadQuickLinkCfg.prefix, type, id, WowheadQuickLinkCfg.suffix)
+                string.format(nameSpace.baseWowheadUrl, WowheadQuickLinkCfg.prefix, linkType, id, WowheadQuickLinkCfg.suffix)
         end
     end
 end
@@ -141,10 +147,10 @@ end
 
 local function GetFromLink(link)
     if not link then return end
-    local _, _, type, id = link:find("%|?H?(%a+):(%d+):")
-    if type == "azessence" then return id end
-    if type == "questie" then return id, "quest" end
-    return id, type
+    local _, _, linkType, id = link:find("%|?H?(%a+):(%d+):")
+    if linkType == "azessence" then return id end
+    if linkType == "questie" then return id, "quest" end
+    return id, linkType
 end
 
 
@@ -308,7 +314,6 @@ function strategies.wowhead.GetTrackerFromFocus(data)
         return parent.id, "spell"
     end
 
-    local focusName = data.focus:GetName()
     if name == "AchievementObjectiveTracker" or
         -- support Kaliel's Tracker
         (data.focus.module and data.focus.module.friendlyName == "ACHIEVEMENT_TRACKER_MODULE") then
@@ -317,7 +322,8 @@ function strategies.wowhead.GetTrackerFromFocus(data)
 end
 
 
-function strategies.wowhead.GetClassicQuestLog(data)
+-- the quest list next to the world map
+function strategies.wowhead.GetQuestFromRetailQuestLog(data)
     if not IsRetail() or not data.focus.info or not data.focus.info.questID then return end
     return data.focus.info.questID, "quest"
 end
@@ -333,7 +339,8 @@ function strategies.wowhead.GetNpcFromTooltip(data)
 end
 
 
-function strategies.wowhead.GetMountFromFocus(data)
+-- any frame that carries a spellID, such as mounts in the mount journal
+function strategies.wowhead.GetSpellFromFocus(data)
     if not data.focus.spellID then return end
     return data.focus.spellID, "spell"
 end
@@ -385,12 +392,12 @@ function strategies.wowhead.GetItemFromAuctionHouseClassic(data)
     if not data.focus.itemIndex or (not data.focus.GetParent and not data.focus:GetParent().itemIndex) then return end
     local index = data.focus.itemIndex or data.focus:GetParent().itemIndex
     local link = GetAuctionItemLink("list", index)
-    local id, type = GetFromLink(link)
-    if type == "battlepet" then
+    local id, linkType = GetFromLink(link)
+    if linkType == "battlepet" then
         id = select(4, C_PetJournal.GetPetInfoBySpeciesID(id))
-        type = "npc"
+        linkType = "npc"
     end
-    return id, type
+    return id, linkType
 end
 
 
@@ -491,8 +498,8 @@ end
 function strategies.wowheadAzEs.GetAzEsHyperlinkFromTooltip()
     for _, tooltip in pairs(tooltipStates) do
         if tooltip.hyperlink then
-            local id, type = GetFromLink(tooltip.hyperlink)
-            if id and not type then
+            local id, linkType = GetFromLink(tooltip.hyperlink)
+            if id and not linkType then
                 return id
             end
         end
@@ -509,11 +516,6 @@ function strategies.wowheadTradingPostActivity.GetTradingPostActivityFromTracker
 
     local parent = data.focus:GetParent()
     if (parent and parent.parentModule and parent.parentModule:GetName() == "MonthlyActivitiesObjectiveTracker" and parent.id) then return parent.id end
-end
-
-function CheckFrameName(name, data)
-    if not name or not data.focus or not data.focus.GetName or not data.focus:GetName() then return false end
-    return string.find(data.focus:GetName(), name)
 end
 
 local function HookTooltip(tooltip)
