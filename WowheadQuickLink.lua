@@ -22,11 +22,12 @@ nameSpace.baseWowheadTradingPostActivityUrl = "https://%swowhead.com/trading-pos
 nameSpace.baseArmoryUrl = "https://worldofwarcraft.com/%s/character/%s/%s"
 nameSpace.baseRaiderIoUrl = "https://raider.io/characters/%s/%s/%s"
 
+local popupName = "WowheadQuickLinkUrl"
 local popupText = "%s Link\nCTRL-C to copy"
 
 
 local function ShowUrlPopup(header, url)
-    StaticPopup_Show("WowheadQuickLinkUrl", header, nil, url)
+    StaticPopup_Show(popupName, header, nil, url)
 end
 
 
@@ -75,31 +76,45 @@ function RunAlternativeQuickLink()
 end
 
 
-StaticPopupDialogs["WowheadQuickLinkUrl"] = {
+local function HidePopup(editBox)
+    editBox:GetParent():Hide()
+end
+
+-- Blizzard's popups (StaticPopup1-4) are shared by every dialog and their edit box scripts are never
+-- reset, so replacing them would break later popups (e.g. Enter in "type DELETE to confirm"). Enter and
+-- Escape go through the dialog's own keys below, and closing on Ctrl+C is a hook that only acts on ours.
+local hookedEditBoxes = {}
+local function HookCopyToClose(editBox)
+    if hookedEditBoxes[editBox] then return end
+    hookedEditBoxes[editBox] = true
+    editBox:HookScript("OnKeyUp", function(editBox, key)
+        if editBox:GetParent().which ~= popupName then return end
+        if
+            (IsControlKeyDown() and key == "C")
+            or (IsKeyDown("C") and (key == "LCTRL" or key == "RCTRL"))
+        then
+            HidePopup(editBox)
+        end
+    end)
+end
+
+StaticPopupDialogs[popupName] = {
     text = popupText,
     button1 = "Close",
     OnShow = function(self, data)
-        local function HidePopup(self) self:GetParent():Hide() end
-        
-        -- Changed from "if (IsRetail() or IsMop() or IsClassic()) then" to this to make it version agnostic
+        -- EditBox on retail, editBox on older clients
         local editBox = self.EditBox or self.editBox
         if not editBox then return end
 
-        editBox:SetScript("OnEscapePressed", HidePopup)
-        editBox:SetScript("OnEnterPressed", HidePopup)
-        editBox:SetScript("OnKeyUp", function(self, key)
-            if
-                (IsControlKeyDown() and key == "C")
-                or (IsKeyDown("C") and (key == "LCTRL" or key == "RCTRL"))
-            then
-                HidePopup(self)
-            end
-        end)
-        editBox:SetMaxLetters(0)
+        HookCopyToClose(editBox)
         editBox:SetText(data)
         editBox:HighlightText()
     end,
+    EditBoxOnEnterPressed = HidePopup,
+    EditBoxOnEscapePressed = HidePopup,
     hasEditBox = true,
+    -- no limit, as URLs can be long, and the edit box may still have the limit of the last dialog that used it
+    maxLetters = 0,
     editBoxWidth = 240,
     timeout = 0,
     whileDead = true,
