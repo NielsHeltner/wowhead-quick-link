@@ -1,7 +1,8 @@
 local addonName, nameSpace = ...
-if IsRetail() then
-    nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
-end
+local IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
+
+-- retail, and the fallback for versions not listed below
+nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
 if IsClassic() then
     nameSpace.baseWowheadUrl = "https://%swowhead.com/classic/%s=%s%s"
 end
@@ -20,16 +21,17 @@ nameSpace.baseWowheadTradingPostActivityUrl = "https://%swowhead.com/trading-pos
 nameSpace.baseArmoryUrl = "https://worldofwarcraft.com/%s/character/%s/%s"
 nameSpace.baseRaiderIoUrl = "https://raider.io/characters/%s/%s/%s"
 
+local popupName = "WowheadQuickLinkUrl"
 local popupText = "%s Link\nCTRL-C to copy"
 
 
 local function ShowUrlPopup(header, url)
-    StaticPopup_Show("WowheadQuickLinkUrl", header, _, url)
+    StaticPopup_Show(popupName, header, nil, url)
 end
 
 
 local function CreateUrl(dataSources, strategies)
-    for _, strategy in pairs(strategies) do
+    for _, strategy in ipairs(strategies) do
         local header, url = strategy(dataSources)
         if header and url then
             ShowUrlPopup(header, url)
@@ -38,13 +40,27 @@ local function CreateUrl(dataSources, strategies)
     end
 end
 
+-- A fading tooltip still reports what it showed: since 12.1, hovering a target-frame buff leaves
+-- GameTooltip fading with the target's unit, giving an Armory link instead of the spell.
+local function IsTooltipStale(tooltip)
+    if not tooltip:IsShown() then return true end
+    local ok, owner = pcall(tooltip.GetOwner, tooltip)
+    if not ok or not owner or owner == UIParent or owner == WorldFrame then return false end
+    local okMouseOver, isMouseOver = pcall(owner.IsMouseOver, owner)
+    return okMouseOver and not isMouseOver
+end
+
 local function GetDataSources()
     local focus = {}
     local foci = GetMouseFoci()
-    if foci[1] then
+    -- a forbidden frame's fields can't be read
+    if foci[1] and not foci[1]:IsForbidden() then
         focus = foci[1]
     end
     local tooltip = GameTooltip
+    if IsTooltipStale(tooltip) then
+        tooltip = nil
+    end
     return {focus = focus, tooltip = tooltip}
 end
 
@@ -59,31 +75,44 @@ function RunAlternativeQuickLink()
 end
 
 
-StaticPopupDialogs["WowheadQuickLinkUrl"] = {
+local function HidePopup(editBox)
+    editBox:GetParent():Hide()
+end
+
+-- The popup frames are shared and their edit box scripts never reset, so don't replace them:
+-- use the dialog's keys, and hook Ctrl+C only for ours.
+local hookedEditBoxes = {}
+local function HookCopyToClose(editBox)
+    if hookedEditBoxes[editBox] then return end
+    hookedEditBoxes[editBox] = true
+    editBox:HookScript("OnKeyUp", function(editBox, key)
+        if editBox:GetParent().which ~= popupName then return end
+        if
+            (IsControlKeyDown() and key == "C")
+            or (IsKeyDown("C") and (key == "LCTRL" or key == "RCTRL"))
+        then
+            HidePopup(editBox)
+        end
+    end)
+end
+
+StaticPopupDialogs[popupName] = {
     text = popupText,
     button1 = "Close",
     OnShow = function(self, data)
-        local function HidePopup(self) self:GetParent():Hide() end
-        
-        -- Changed from "if (IsRetail() or IsMop() or IsClassic()) then" to this to make it version agnostic
+        -- EditBox on retail, editBox on older clients
         local editBox = self.EditBox or self.editBox
         if not editBox then return end
 
-        editBox:SetScript("OnEscapePressed", HidePopup)
-        editBox:SetScript("OnEnterPressed", HidePopup)
-        editBox:SetScript("OnKeyUp", function(self, key)
-            if
-                (IsControlKeyDown() and key == "C")
-                or (IsKeyDown("C") and (key == "LCTRL" or key == "RCTRL"))
-            then
-                HidePopup(self)
-            end
-        end)
-        editBox:SetMaxLetters(0)
+        HookCopyToClose(editBox)
         editBox:SetText(data)
         editBox:HighlightText()
     end,
+    EditBoxOnEnterPressed = HidePopup,
+    EditBoxOnEscapePressed = HidePopup,
     hasEditBox = true,
+    -- no limit, or the shared edit box keeps the last dialog's
+    maxLetters = 0,
     editBoxWidth = 240,
     timeout = 0,
     whileDead = true,

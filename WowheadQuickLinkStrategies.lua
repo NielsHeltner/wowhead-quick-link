@@ -1,16 +1,35 @@
 local addonName, nameSpace = ...
-nameSpace.strategies = {}
-nameSpace.altStrategies = {}
+local IsRetail, IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsRetail, nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
 local strategies = {
     wowhead = {},
     wowheadAzEs = {},
     wowheadTradingPostActivity = {},
     armory = {}
 }
+-- filled in at the end of the file from strategyOrder
+local orderedStrategies = {}
 local tooltipStates = {}
+-- Midnight: some values are secret (in combat, in instances), and testing or comparing one throws
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
 end
+
+local function CheckFrameName(name, data)
+    if not name or not data.focus or not data.focus.GetName or not data.focus:GetName() then return false end
+    return string.find(data.focus:GetName(), name)
+end
+
+-- Aura data can be secret in combat, so read it inside pcall and fail quietly
+local function GetAuraSpellId(getAuraData, ...)
+    local ok, spellId = pcall(function(...)
+        local aura = getAuraData(...)
+        if aura and not IsSecret(aura.spellId) then
+            return aura.spellId
+        end
+    end, ...)
+    if ok then return spellId end
+end
+
 local regions = {
     [1] = "us",
     [2] = "kr",
@@ -20,25 +39,25 @@ local regions = {
 }
 
 
-function nameSpace.strategies.GetWowheadUrl(dataSources)
-    for _, strategy in pairs(strategies.wowhead) do
-        local id, type = strategy(dataSources)
-        if id and type then
+local function GetWowheadUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowhead) do
+        local id, linkType = strategy(dataSources)
+        if id and linkType then
             local typeStr
-            if type == "npc" then
-                typeStr = type:upper()
+            if linkType == "npc" then
+                typeStr = linkType:upper()
             else
-                typeStr = type:sub(1, 1):upper() .. type:sub(2)
+                typeStr = linkType:sub(1, 1):upper() .. linkType:sub(2)
             end
             return "Wowhead " .. typeStr,
-                string.format(nameSpace.baseWowheadUrl, WowheadQuickLinkCfg.prefix, type, id, WowheadQuickLinkCfg.suffix)
+                string.format(nameSpace.baseWowheadUrl, WowheadQuickLinkCfg.prefix, linkType, id, WowheadQuickLinkCfg.suffix)
         end
     end
 end
 
 
-function nameSpace.strategies.GetWowheadAzEsUrl(dataSources)
-    for _, strategy in pairs(strategies.wowheadAzEs) do
+local function GetWowheadAzEsUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowheadAzEs) do
         local id = strategy(dataSources)
         if id then
             return "Wowhead Azerite Essence",
@@ -47,8 +66,8 @@ function nameSpace.strategies.GetWowheadAzEsUrl(dataSources)
     end
 end
 
-function nameSpace.strategies.GetWowheadTradingPostActivityUrl(dataSources)
-    for _, strategy in pairs(strategies.wowheadTradingPostActivity) do
+local function GetWowheadTradingPostActivityUrl(dataSources)
+    for _, strategy in ipairs(orderedStrategies.wowheadTradingPostActivity) do
         local id = strategy(dataSources)
         if id then
             return "Wowhead Trading Post Activity",
@@ -57,9 +76,9 @@ function nameSpace.strategies.GetWowheadTradingPostActivityUrl(dataSources)
     end
 end
 
-function nameSpace.strategies.GetArmoryUrl(dataSources)
+local function GetArmoryUrl(dataSources)
     if IsRetail() and not IsForever() then
-        for _, strategy in pairs(strategies.armory) do
+        for _, strategy in ipairs(orderedStrategies.armory) do
             local _, locale, realm, name = strategy(dataSources)
             if locale and realm and name then
                 return "Armory", string.format(nameSpace.baseArmoryUrl, locale, realm, name)
@@ -69,9 +88,9 @@ function nameSpace.strategies.GetArmoryUrl(dataSources)
 end
 
 
-function nameSpace.altStrategies.GetRaiderIoUrl(dataSources)
+local function GetRaiderIoUrl(dataSources)
     if IsRetail() and not IsForever() then
-        for _, strategy in pairs(strategies.armory) do
+        for _, strategy in ipairs(orderedStrategies.armory) do
             local region, _, realm, name = strategy(dataSources)
             if region and realm and name then
                 return "Raider.IO", string.format(nameSpace.baseRaiderIoUrl, region, realm, name)
@@ -81,18 +100,23 @@ function nameSpace.altStrategies.GetRaiderIoUrl(dataSources)
 end
 
 
-local function GetFromNameAndRealm(name, realm)
-    if not realm or realm == '' then
+-- Armory and Raider.IO realm slugs: lowercase, spaces as hyphens, apostrophes and hyphens dropped
+-- ("Lightning's Blade" -> lightnings-blade). Unit names drop spaces ("Area52"), so for other realms word
+-- breaks are guessed from capitals and digits, which turns Azjol-Nerub into azjol-nerub.
+local function GetRealmSlug(realm)
+    if not realm or realm == "" or realm == GetNormalizedRealmName() then
         realm = GetRealmName()
+    else
+        -- a capital after a lowercase letter starts a new word, but not after an apostrophe (Kel'Thuzad)
+        realm = realm:gsub("(%l)(%u)", "%1 %2"):gsub("(%a)(%d)", "%1 %2"):gsub("(%d)(%a)", "%1 %2")
     end
-    if realm:find("'") then
-        realm = realm:gsub("'", ""):lower()
-    end
-    realm = realm:gsub(" ", "-")
-    local index = realm:find("%a%u")
-    if index then
-        realm = realm:sub(1, index) .. "-" .. realm:sub(index + 1)
-    end
+    realm = realm:gsub("['%-]", ""):gsub("%s+", "-")
+    return realm:lower()
+end
+
+
+local function GetFromNameAndRealm(name, realm)
+    realm = GetRealmSlug(realm)
     local region = GetCurrentRegion()
     local locale = GetLocale()
     local isEu = region == 3
@@ -106,37 +130,82 @@ end
 
 function strategies.armory.GetArmoryFromTooltip(data)
     if not data.tooltip then return end
-    local name, unit = data.tooltip:GetUnit()
-    if not (unit and UnitIsPlayer(unit)) then return end
-    return GetFromNameAndRealm(UnitFullName(unit))
+    local _, unit = data.tooltip:GetUnit()
+    if IsSecret(unit) or not unit then return end
+    local isPlayer = UnitIsPlayer(unit)
+    if IsSecret(isPlayer) or not isPlayer then return end
+    local name, realm = UnitFullName(unit)
+    if IsSecret(name) or IsSecret(realm) or not name then return end
+    return GetFromNameAndRealm(name, realm)
 end
 
 
 function strategies.armory.GetArmoryFromLfgLeader(data)
     if not data.focus.resultID then return end
-    local leader = C_LFGList.GetSearchResultInfo(data.focus.resultID).leaderName
+    local info = C_LFGList.GetSearchResultInfo(data.focus.resultID)
+    -- the leader's name can be missing, e.g. while the listing is still loading
+    local leader = info and info.leaderName
+    if IsSecret(leader) or not leader then return end
     return GetFromNameAndRealm(strsplit("-", leader))
 end
 
 
 function strategies.armory.GetArmoryFromLfgApplicant(data)
-    if not data.focus.memberIdx or not data.focus.GetParent or not data.focus:GetParent().applicantID then return end
-    local applicant = select(1, C_LFGList.GetApplicantMemberInfo(data.focus:GetParent().applicantID, data.focus.memberIdx))
+    if not data.focus.memberIdx or not data.focus.GetParent then return end
+    local parent = data.focus:GetParent()
+    if not parent or not parent.applicantID then return end
+    local applicant = C_LFGList.GetApplicantMemberInfo(parent.applicantID, data.focus.memberIdx)
+    if IsSecret(applicant) or not applicant then return end
     return GetFromNameAndRealm(strsplit("-", applicant))
+end
+
+
+-- Bonus IDs pick the exact item version (item level, upgrade track, sockets...). Field 13 of the item
+-- string is their count, and the IDs follow it: https://warcraft.wiki.gg/wiki/ItemLink
+local function GetItemVariant(link)
+    if not IsRetail() or IsForever() then return "" end
+    local itemString = link:match("item:([^|]+)")
+    if not itemString then return "" end
+    local fields = { strsplit(":", itemString) }
+    local numBonusIDs = tonumber(fields[13]) or 0
+    local bonusIDs = {}
+    for i = 14, 13 + numBonusIDs do
+        if tonumber(fields[i]) then
+            table.insert(bonusIDs, fields[i])
+        end
+    end
+    if #bonusIDs == 0 then return "" end
+    return "&bonus=" .. table.concat(bonusIDs, ":")
 end
 
 
 local function GetFromLink(link)
     if not link then return end
-    local _, _, type, id = link:find("%|?H?(%a+):(%d+):")
-    if type == "azessence" then return id end
-    if type == "questie" then return id, "quest" end
-    return id, type
+    local _, _, linkType, id = link:find("%|?H?(%a+):(%d+)")
+    if linkType == "azessence" then return id end
+    if linkType == "questie" then return id, "quest" end
+    if linkType == "item" then
+        id = id .. GetItemVariant(link)
+    end
+    return id, linkType
 end
 
 
-function strategies.wowhead.GetHyperlinkFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+-- ItemRefTooltip (a clicked chat link) stays open, so it only counts under the mouse
+local function GetActiveTooltipStates(data)
+    local states = {}
+    if ItemRefTooltip:IsShown() and ItemRefTooltip:IsMouseOver() and tooltipStates[ItemRefTooltip] then
+        table.insert(states, tooltipStates[ItemRefTooltip])
+    end
+    if data.tooltip and tooltipStates[data.tooltip] then
+        table.insert(states, tooltipStates[data.tooltip])
+    end
+    return states
+end
+
+
+function strategies.wowhead.GetHyperlinkFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.hyperlink then
             return GetFromLink(tooltip.hyperlink)
         end
@@ -144,8 +213,8 @@ function strategies.wowhead.GetHyperlinkFromTooltip()
 end
 
 
-function strategies.wowhead.GetAuraFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+function strategies.wowhead.GetAuraFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.aura then
             return tooltip.aura, "spell"
         end
@@ -154,10 +223,14 @@ end
 
 
 function strategies.wowhead.GetAuraFromInstanceID(data)
-    if not data.focus.auraInstanceID or not data.focus.unit then return end
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, data.focus.unit, data.focus.auraInstanceID)
-    if not ok or not aura or IsSecret(aura.spellId) then return end
-    return aura.spellId, "spell"
+    if not data.focus.auraInstanceID then return end
+    -- party and raid frame buffs keep the unit on the unit frame they belong to
+    local parent = data.focus.GetParent and data.focus:GetParent()
+    local unit = data.focus.unit or (parent and parent.displayedUnit)
+    if not unit then return end
+    local spellId = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, data.focus.auraInstanceID)
+    if not spellId then return end
+    return spellId, "spell"
 end
 
 
@@ -174,20 +247,53 @@ function strategies.wowhead.GetSpellFromTooltip(data)
 end
 
 
--- data type ID comes from the TooltipDataType enum in blizzard's lua:
--- https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/TooltipInfoSharedDocumentation.lua
-function strategies.wowhead.GetMountOrToyFromTooltip(data)
-    if not (IsRetail() or IsMop()) or not data.tooltip.GetTooltipData then return end
-    tooltipData = data.tooltip:GetTooltipData()
-    if not tooltipData then return end
+-- On retail and MoP Classic a tooltip's data says what it shows, which covers any frame, other addons'
+-- too. Items are left to GetItemFromTooltip (it keeps bonus IDs), units to the NPC and Armory strategies.
+local tooltipDataHandlers = {}
+do
+    local function AddHandler(typeName, handler)
+        local dataType = Enum and Enum.TooltipDataType and Enum.TooltipDataType[typeName]
+        if dataType then tooltipDataHandlers[dataType] = handler end
+    end
+    local function WithType(linkType)
+        return function(tooltipData) return tooltipData.id, linkType end
+    end
 
-    if tooltipData.type == Enum.TooltipDataType.Mount and tooltipData.id then
+    AddHandler("Spell", WithType("spell"))
+    AddHandler("UnitAura", WithType("spell"))
+    AddHandler("Currency", WithType("currency"))
+    AddHandler("Achievement", WithType("achievement"))
+    AddHandler("Quest", WithType("quest"))
+    AddHandler("Toy", WithType("item"))
+    AddHandler("Mount", function(tooltipData)
         return select(2, C_MountJournal.GetMountInfoByID(tooltipData.id)), "spell"
-    end
+    end)
+    -- the ID of a pet in the pet journal is its pet GUID, Wowhead lists pets by their NPC
+    AddHandler("CompanionPet", function(tooltipData)
+        if type(tooltipData.id) ~= "string" then return end
+        local speciesID = C_PetJournal.GetPetInfoByPetID(tooltipData.id)
+        if not speciesID then return end
+        return select(4, C_PetJournal.GetPetInfoBySpeciesID(speciesID)), "npc"
+    end)
+    -- world objects such as chests, herbs and ore: the ID is the sixth part of the GUID, like for NPCs
+    AddHandler("Object", function(tooltipData)
+        local guid = tooltipData.guid
+        if type(guid) ~= "string" or not guid:find("^GameObject%-") then return end
+        return select(6, strsplit("-", guid)), "object"
+    end)
+end
 
-    if tooltipData.type == Enum.TooltipDataType.Toy and tooltipData.id then
-        return tooltipData.id, "item"
-    end
+function strategies.wowhead.GetFromTooltipData(data)
+    if not (IsRetail() or IsMop()) or not data.tooltip or not data.tooltip.GetTooltipData then return end
+    local ok, id, linkType = pcall(function()
+        local tooltipData = data.tooltip:GetTooltipData()
+        if not tooltipData or IsSecret(tooltipData.type) or IsSecret(tooltipData.id) or IsSecret(tooltipData.guid) then return end
+        local handler = tooltipDataHandlers[tooltipData.type]
+        if not handler then return end
+        return handler(tooltipData)
+    end)
+    if not ok or not id then return end
+    return id, linkType
 end
 
 
@@ -231,13 +337,26 @@ function strategies.wowhead.GetQuestFromClassicLogTitleFocus(data)
     return questID, "quest"
 end
 
+-- Since Questie 12.16.0 on Forever, a secure button sits over the hovered tracker line and takes the
+-- mouse focus from it. The button is anchored to the line it covers.
+local function GetQuestieTrackerLine(focus)
+    if focus.GetName and focus:GetName() == "Questie_QuestLogButton" then
+        local _, line = focus:GetPoint(1)
+        return line
+    end
+    return focus
+end
+
 function strategies.wowhead.GetQuestFromQuestieTracker(data)
-    if not ((IsClassic() or IsBCC() or IsMop() or IsForever()) and data.focus.Quest and type(data.focus.Quest) == "table") then return end
-    return data.focus.Quest.Id, "quest"
+    if not (IsClassic() or IsBCC() or IsMop() or IsForever()) then return end
+    local line = GetQuestieTrackerLine(data.focus)
+    if not (line and type(line.Quest) == "table") then return end
+    return line.Quest.Id, "quest"
 end
 
 function strategies.wowhead.GetQuestFromQuestieFrame(data)
     if not ((IsClassic() or IsBCC() or IsMop() or IsForever()) and CheckFrameName("QuestieFrame%d+", data)) then return end
+    if type(data.focus.data) ~= "table" then return end
     if data.focus.data.QuestData then return data.focus.data.QuestData.Id, "quest" end
     if data.focus.data.npcData then return data.focus.data.npcData.id, "npc" end
 end
@@ -245,13 +364,9 @@ end
 function strategies.wowhead.GetRuneEnchantmentFromRuneFocus(data)
     if not (IsClassic() and CheckFrameName("EngravingFrameScrollFrameButton%d+", data)) then return end
     local abilityID = data.focus.skillLineAbilityID
-
-    -- loop through all runes to find the one with the matching skillLineAbilityID
+    -- no direct lookup from skillLineAbilityID to the rune's spell, so search all runes
     for _, category in ipairs(C_Engraving.GetRuneCategories(true, true)) do
         for _, rune in ipairs(C_Engraving.GetRunesForCategory(category, true)) do
-
-            -- return the first spell ID from the list, couldn't find a better way to convert the skillLineAbilityID
-            -- to the rune
             if rune.skillLineAbilityID == abilityID and #rune.learnedAbilitySpellIDs > 0 then
                 return rune.learnedAbilitySpellIDs[1], "spell"
             end
@@ -274,7 +389,7 @@ function strategies.wowhead.GetTrackerFromFocus(data)
         return parent.id, "quest"
     end
 
-    -- handled in GetTradingPostActivityFromTracker because i'm still not refactoring this right now
+    -- left to GetTradingPostActivityFromTracker
     if name == "MonthlyActivitiesObjectiveTracker" then
         return
     end
@@ -283,7 +398,6 @@ function strategies.wowhead.GetTrackerFromFocus(data)
         return parent.id, "spell"
     end
 
-    local focusName = data.focus:GetName()
     if name == "AchievementObjectiveTracker" or
         -- support Kaliel's Tracker
         (data.focus.module and data.focus.module.friendlyName == "ACHIEVEMENT_TRACKER_MODULE") then
@@ -292,7 +406,8 @@ function strategies.wowhead.GetTrackerFromFocus(data)
 end
 
 
-function strategies.wowhead.GetClassicQuestLog(data)
+-- the quest list next to the world map
+function strategies.wowhead.GetQuestFromRetailQuestLog(data)
     if not IsRetail() or not data.focus.info or not data.focus.info.questID then return end
     return data.focus.info.questID, "quest"
 end
@@ -301,14 +416,15 @@ end
 function strategies.wowhead.GetNpcFromTooltip(data)
     if not data.tooltip then return end
     local _, unit = data.tooltip:GetUnit()
-    if not unit or IsSecret(unit) then return end
+    if IsSecret(unit) or not unit then return end
     local guid = UnitGUID(unit)
-    if not guid or IsSecret(guid) then return end
+    if IsSecret(guid) or not guid then return end
     return select(6, strsplit("-", guid)), "npc"
 end
 
 
-function strategies.wowhead.GetMountFromFocus(data)
+-- any frame that carries a spellID, such as mounts in the mount journal
+function strategies.wowhead.GetSpellFromFocus(data)
     if not data.focus.spellID then return end
     return data.focus.spellID, "spell"
 end
@@ -322,15 +438,13 @@ end
 
 function strategies.wowhead.GetBattlePetFromFocus(data)
     if not IsRetail() then return end
-
-    if not (data and data.focus) then return end
-    if not data.focus.petID then
-        if not (data.focus.GetParent and type(data.focus.GetParent) == "function") then return end
+    local petId = data.focus.petID
+    if not petId and data.focus.GetParent then
         local parent = data.focus:GetParent()
-        if not (parent and parent.petID) then return end
+        petId = parent and parent.petID
     end
+    if not petId then return end
 
-    local petId = data.focus.petID or data.focus:GetParent().petID
     local id
     if type(petId) == "string" then
         id = select(11, C_PetJournal.GetPetInfoByPetID(petId))
@@ -357,15 +471,17 @@ end
 
 function strategies.wowhead.GetItemFromAuctionHouseClassic(data)
     if not (IsClassic() or IsBCC() or IsMop()) then return end
-    if not data.focus.itemIndex or (not data.focus.GetParent and not data.focus:GetParent().itemIndex) then return end
-    local index = data.focus.itemIndex or data.focus:GetParent().itemIndex
+    -- the row, or a part of it such as the item's icon
+    local parent = data.focus.GetParent and data.focus:GetParent()
+    local index = data.focus.itemIndex or (parent and parent.itemIndex)
+    if not index then return end
     local link = GetAuctionItemLink("list", index)
-    local id, type = GetFromLink(link)
-    if type == "battlepet" then
+    local id, linkType = GetFromLink(link)
+    if linkType == "battlepet" then
         id = select(4, C_PetJournal.GetPetInfoBySpeciesID(id))
-        type = "npc"
+        linkType = "npc"
     end
-    return id, type
+    return id, linkType
 end
 
 
@@ -375,23 +491,41 @@ function strategies.wowhead.GetToyCollectionItemFromFocus(data)
 end
 
 
+-- The wardrobe (Blizzard_Collections) loads when first opened, so WardrobeCollectionFrame can be missing.
+-- tooltipSourceIndex is only set while a wardrobe tooltip shows.
+local function GetWardrobeTooltipSourceIndex()
+    return WardrobeCollectionFrame and WardrobeCollectionFrame.tooltipSourceIndex
+end
+
+
 function strategies.wowhead.GetTransmogCollectionItemFromFocus(data)
-    if not data.focus.visualInfo or not WardrobeCollectionFrame.tooltipSourceIndex then return end
-    local selectedAppearance = data.focus.visualInfo.visualID
-    local selectedStyle = WardrobeCollectionFrame.tooltipSourceIndex
-    return CollectionWardrobeUtil.GetSortedAppearanceSources(selectedAppearance)[selectedStyle].itemID, "item"
+    local selectedStyle = GetWardrobeTooltipSourceIndex()
+    if not data.focus.visualInfo or not selectedStyle then return end
+    local appearanceSources = CollectionWardrobeUtil.GetSortedAppearanceSources(data.focus.visualInfo.visualID)
+    if not appearanceSources then return end
+
+    -- the same index Blizzard's tooltip uses when cycling through the sources
+    local source = appearanceSources[CollectionWardrobeUtil.GetValidIndexForNumSources(selectedStyle, #appearanceSources)]
+    if not source then return end
+    return source.itemID, "item"
 end
 
 
 function strategies.wowhead.GetTransmogSetItemFromFocus(data)
-    if not data.focus.sourceID or not WardrobeCollectionFrame.tooltipSourceIndex then return end
-    local selectedAppearance = C_TransmogCollection.GetAppearanceInfoBySource(data.focus.sourceID).appearanceID
-    local selectedStyle = WardrobeCollectionFrame.tooltipSourceIndex
+    local selectedStyle = GetWardrobeTooltipSourceIndex()
+    if not data.focus.sourceID or not selectedStyle then return end
+    local appearanceInfo = C_TransmogCollection.GetAppearanceInfoBySource(data.focus.sourceID)
+    if not appearanceInfo then return end
+    local selectedAppearance = appearanceInfo.appearanceID
 
     local appearanceSources = C_TransmogCollection.GetAppearanceSources(selectedAppearance)
-    CollectionWardrobeUtil.SortSources(appearanceSources, appearanceID, data.focus.sourceID)
+    if not appearanceSources then return end
+    CollectionWardrobeUtil.SortSources(appearanceSources, selectedAppearance, data.focus.sourceID)
 
-    return appearanceSources[selectedStyle].itemID, "item"
+    -- the same index Blizzard's tooltip uses when cycling through the sources
+    local source = appearanceSources[CollectionWardrobeUtil.GetValidIndexForNumSources(selectedStyle, #appearanceSources)]
+    if not source then return end
+    return source.itemID, "item"
 end
 
 
@@ -402,7 +536,7 @@ end
 
 
 function strategies.wowhead.GetRetailFactionFromFocus(data)
-    if not IsRetail() or not data.focus or not data.focus.factionID then return end
+    if not IsRetail() or not data.focus.factionID then return end
     return data.focus.factionID, "faction"
 end
 
@@ -420,9 +554,15 @@ end
 
 
 function strategies.wowhead.GetClassicMistsCurrencyInTabFromFocus(data)
-    if IsRetail() or (data.focus.isUnused == nil or (not data.focus.GetParent and data.focus:GetParent().isUnused == nil)) then return end
-    local index = data.focus.index or data.focus:GetParent().index
-    local link = C_CurrencyInfo.GetCurrencyListLink(index)
+    if IsRetail() then return end
+    -- the row, or a part of it such as the currency's icon
+    local row = data.focus
+    if row.isUnused == nil then
+        row = data.focus.GetParent and data.focus:GetParent()
+        if not row or row.isUnused == nil then return end
+    end
+    if not row.index then return end
+    local link = C_CurrencyInfo.GetCurrencyListLink(row.index)
     return GetFromLink(link)
 end
 
@@ -442,6 +582,7 @@ function strategies.wowhead.GetConduitFromTree(data)
     if not data.focus.GetConduitID or data.focus:GetConduitID() == 0 then return end
     local conduitID = data.focus:GetConduitID()
     local conduitData = C_Soulbinds.GetConduitCollectionData(conduitID)
+    if not conduitData then return end
     return conduitData.conduitItemID, "item"
 end
 
@@ -463,11 +604,11 @@ function strategies.wowheadAzEs.GetAzEsFromNeckSlot(data)
 end
 
 
-function strategies.wowheadAzEs.GetAzEsHyperlinkFromTooltip()
-    for _, tooltip in pairs(tooltipStates) do
+function strategies.wowheadAzEs.GetAzEsHyperlinkFromTooltip(data)
+    for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.hyperlink then
-            local id, type = GetFromLink(tooltip.hyperlink)
-            if id and not type then
+            local id, linkType = GetFromLink(tooltip.hyperlink)
+            if id and not linkType then
                 return id
             end
         end
@@ -486,14 +627,85 @@ function strategies.wowheadTradingPostActivity.GetTradingPostActivityFromTracker
     if (parent and parent.parentModule and parent.parentModule:GetName() == "MonthlyActivitiesObjectiveTracker" and parent.id) then return parent.id end
 end
 
-function CheckFrameName(name, data)
-    if not name or not data.focus or not data.focus.GetName or not data.focus:GetName() then return false end
-    return string.find(data.focus:GetName(), name)
+-- First match wins; pairs() order isn't stable. Tooltip units go last, as a unit tooltip is the
+-- likeliest to be fading from something else.
+local strategyOrder = {
+    wowhead = {
+        -- specific frames
+        "GetQuestFromQuestieTracker",
+        "GetQuestFromQuestieFrame",
+        "GetFromMistsWatchTitleFocus",
+        "GetQuestFromClassicLogTitleFocus",
+        "GetRuneEnchantmentFromRuneFocus",
+        "GetTrackerFromFocus",
+        "GetQuestFromRetailQuestLog",
+        "GetAchievementFromFocus",
+        "GetKrowisAchievementFromFocus",
+        "GetAuraFromInstanceID",
+        "GetLearntMountFromFocus",
+        "GetBattlePetFromFocus",
+        "GetBattlePetFromFloatingTooltip",
+        "GetBattlePetFromAuctionHouse",
+        "GetItemFromAuctionHouseClassic",
+        "GetTransmogCollectionItemFromFocus",
+        "GetTransmogSetItemFromFocus",
+        "GetRecipeFromFocus",
+        "GetRetailFactionFromFocus",
+        "GetClassicMistsFactionFromFocus",
+        "GetRetailCurrencyInTabFromFocus",
+        "GetClassicMistsCurrencyInTabFromFocus",
+        "GetCurrencyInVendorFromFocus",
+        "GetCurrencyInVendorBottomFromFocus",
+        "GetConduitFromTree",
+        "GetConduitFromList",
+        -- what the tooltip shows
+        "GetHyperlinkFromTooltip",
+        "GetItemFromTooltip",
+        "GetAuraFromTooltip",
+        "GetSpellFromTooltip",
+        "GetFromTooltipData",
+        -- frames with a generic field
+        "GetQuestFromFocus",
+        "GetSpellFromFocus",
+        "GetToyCollectionItemFromFocus",
+        -- units in the tooltip
+        "GetNpcFromTooltip",
+    },
+    wowheadAzEs = {
+        "GetAzEsFromNeckList",
+        "GetAzEsFromNeckSlot",
+        "GetAzEsHyperlinkFromTooltip",
+    },
+    wowheadTradingPostActivity = {
+        "GetTradingPostActivity",
+        "GetTradingPostActivityFromTracker",
+    },
+    armory = {
+        "GetArmoryFromLfgLeader",
+        "GetArmoryFromLfgApplicant",
+        "GetArmoryFromTooltip",
+    },
+}
+
+for group, names in pairs(strategyOrder) do
+    orderedStrategies[group] = {}
+    for _, name in ipairs(names) do
+        table.insert(orderedStrategies[group], assert(strategies[group][name], "strategyOrder lists an unknown strategy: " .. name))
+    end
+    for name in pairs(strategies[group]) do
+        assert(tContains(names, name), "strategy missing from strategyOrder: " .. name)
+    end
 end
+
+-- Wowhead first, the Armory only when nothing on Wowhead matched
+nameSpace.strategies = { GetWowheadUrl, GetWowheadAzEsUrl, GetWowheadTradingPostActivityUrl, GetArmoryUrl }
+nameSpace.altStrategies = { GetRaiderIoUrl }
+
 
 local function HookTooltip(tooltip)
     tooltipStates[tooltip] = {}
     hooksecurefunc(tooltip, "SetHyperlink", function(tooltip, hyperlink)
+        if IsSecret(hyperlink) then return end
         tooltipStates[tooltip].hyperlink = hyperlink
     end)
 
@@ -507,15 +719,18 @@ local function HookTooltip(tooltip)
 
     if tooltip.SetUnitAura then hooksecurefunc(tooltip, "SetUnitAura", function(tooltip, unit, index, filter)
         if IsRetail() then
-            -- Auras can't be read while secret in a tainted context; skip instead of erroring
-            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
-            if ok and aura and not IsSecret(aura.spellId) then
-                tooltipStates[tooltip].aura = aura.spellId
-            end
+            tooltipStates[tooltip].aura = GetAuraSpellId(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
         else
             tooltipStates[tooltip].aura = select(10, UnitAura(unit, index, filter))
         end
     end) end
+
+    -- party and raid frames, nameplates and many unit frame addons show auras by their instance ID
+    for _, method in ipairs({ "SetUnitAuraByAuraInstanceID", "SetUnitBuffByAuraInstanceID", "SetUnitDebuffByAuraInstanceID" }) do
+        if tooltip[method] then hooksecurefunc(tooltip, method, function(tooltip, unit, auraInstanceID)
+            tooltipStates[tooltip].aura = GetAuraSpellId(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, auraInstanceID)
+        end) end
+    end
 
     tooltip:HookScript("OnTooltipCleared", function(tooltip)
         tooltipStates[tooltip] = {}
@@ -527,6 +742,8 @@ eventHookFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 
 eventHookFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_ENTERING_WORLD" then
+        -- this event fires on every loading screen, but hooks stack, so only hook once
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         HookTooltip(GameTooltip)
         HookTooltip(ItemRefTooltip)
     end
