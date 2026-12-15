@@ -140,14 +140,18 @@ end
 
 function strategies.armory.GetArmoryFromLfgLeader(data)
     if not data.focus.resultID then return end
-    local leader = C_LFGList.GetSearchResultInfo(data.focus.resultID).leaderName
+    local info = C_LFGList.GetSearchResultInfo(data.focus.resultID)
+    -- the leader's name can be missing, e.g. while the listing is still loading
+    local leader = info and info.leaderName
+    if IsSecret(leader) or not leader then return end
     return GetFromNameAndRealm(strsplit("-", leader))
 end
 
 
 function strategies.armory.GetArmoryFromLfgApplicant(data)
     if not data.focus.memberIdx or not data.focus.GetParent or not data.focus:GetParent().applicantID then return end
-    local applicant = select(1, C_LFGList.GetApplicantMemberInfo(data.focus:GetParent().applicantID, data.focus.memberIdx))
+    local applicant = C_LFGList.GetApplicantMemberInfo(data.focus:GetParent().applicantID, data.focus.memberIdx)
+    if IsSecret(applicant) or not applicant then return end
     return GetFromNameAndRealm(strsplit("-", applicant))
 end
 
