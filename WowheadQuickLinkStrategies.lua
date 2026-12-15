@@ -177,8 +177,8 @@ end
 -- data type ID comes from the TooltipDataType enum in blizzard's lua:
 -- https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/TooltipInfoSharedDocumentation.lua
 function strategies.wowhead.GetMountOrToyFromTooltip(data)
-    if not (IsRetail() or IsMop()) or not data.tooltip.GetTooltipData then return end
-    tooltipData = data.tooltip:GetTooltipData()
+    if not (IsRetail() or IsMop()) or not data.tooltip or not data.tooltip.GetTooltipData then return end
+    local tooltipData = data.tooltip:GetTooltipData()
     if not tooltipData then return end
 
     if tooltipData.type == Enum.TooltipDataType.Mount and tooltipData.id then

@@ -38,6 +38,17 @@ local function CreateUrl(dataSources, strategies)
     end
 end
 
+-- A tooltip that is fading out still reports what it last showed. Since 12.1 the target frame's
+-- buffs and debuffs use their own tooltip that addons can't read, so hovering one leaves
+-- GameTooltip fading out with the target's unit, which would give an Armory link instead.
+local function IsTooltipStale(tooltip)
+    if not tooltip:IsShown() then return true end
+    local ok, owner = pcall(tooltip.GetOwner, tooltip)
+    if not ok or not owner or owner == UIParent or owner == WorldFrame then return false end
+    local okMouseOver, isMouseOver = pcall(owner.IsMouseOver, owner)
+    return okMouseOver and not isMouseOver
+end
+
 local function GetDataSources()
     local focus = {}
     local foci = GetMouseFoci()
@@ -45,6 +56,9 @@ local function GetDataSources()
         focus = foci[1]
     end
     local tooltip = GameTooltip
+    if IsTooltipStale(tooltip) then
+        tooltip = nil
+    end
     return {focus = focus, tooltip = tooltip}
 end
 
