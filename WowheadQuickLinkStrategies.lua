@@ -132,9 +132,14 @@ end
 
 function strategies.armory.GetArmoryFromTooltip(data)
     if not data.tooltip then return end
-    local name, unit = data.tooltip:GetUnit()
-    if not (unit and UnitIsPlayer(unit)) then return end
-    return GetFromNameAndRealm(UnitFullName(unit))
+    -- in instances unit info can be secret, and testing a secret value throws, so check for that first
+    local _, unit = data.tooltip:GetUnit()
+    if IsSecret(unit) or not unit then return end
+    local isPlayer = UnitIsPlayer(unit)
+    if IsSecret(isPlayer) or not isPlayer then return end
+    local name, realm = UnitFullName(unit)
+    if IsSecret(name) or IsSecret(realm) or not name then return end
+    return GetFromNameAndRealm(name, realm)
 end
 
 
@@ -422,9 +427,9 @@ end
 function strategies.wowhead.GetNpcFromTooltip(data)
     if not data.tooltip then return end
     local _, unit = data.tooltip:GetUnit()
-    if not unit or IsSecret(unit) then return end
+    if IsSecret(unit) or not unit then return end
     local guid = UnitGUID(unit)
-    if not guid or IsSecret(guid) then return end
+    if IsSecret(guid) or not guid then return end
     return select(6, strsplit("-", guid)), "npc"
 end
 
