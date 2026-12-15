@@ -154,8 +154,10 @@ end
 
 
 function strategies.armory.GetArmoryFromLfgApplicant(data)
-    if not data.focus.memberIdx or not data.focus.GetParent or not data.focus:GetParent().applicantID then return end
-    local applicant = C_LFGList.GetApplicantMemberInfo(data.focus:GetParent().applicantID, data.focus.memberIdx)
+    if not data.focus.memberIdx or not data.focus.GetParent then return end
+    local parent = data.focus:GetParent()
+    if not parent or not parent.applicantID then return end
+    local applicant = C_LFGList.GetApplicantMemberInfo(parent.applicantID, data.focus.memberIdx)
     if IsSecret(applicant) or not applicant then return end
     return GetFromNameAndRealm(strsplit("-", applicant))
 end
@@ -364,6 +366,7 @@ end
 
 function strategies.wowhead.GetQuestFromQuestieFrame(data)
     if not ((IsClassic() or IsBCC() or IsMop() or IsForever()) and CheckFrameName("QuestieFrame%d+", data)) then return end
+    if type(data.focus.data) ~= "table" then return end
     if data.focus.data.QuestData then return data.focus.data.QuestData.Id, "quest" end
     if data.focus.data.npcData then return data.focus.data.npcData.id, "npc" end
 end
@@ -595,6 +598,7 @@ function strategies.wowhead.GetConduitFromTree(data)
     if not data.focus.GetConduitID or data.focus:GetConduitID() == 0 then return end
     local conduitID = data.focus:GetConduitID()
     local conduitData = C_Soulbinds.GetConduitCollectionData(conduitID)
+    if not conduitData then return end
     return conduitData.conduitItemID, "item"
 end
 
