@@ -55,7 +55,8 @@ end
 local function GetDataSources()
     local focus = {}
     local foci = GetMouseFoci()
-    if foci[1] then
+    -- addon code can't read the fields of a forbidden frame, so treat one as nothing under the mouse
+    if foci[1] and not foci[1]:IsForbidden() then
         focus = foci[1]
     end
     local tooltip = GameTooltip
