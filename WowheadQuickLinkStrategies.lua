@@ -9,6 +9,7 @@ local strategies = {
 -- filled in at the end of the file from strategyOrder
 local orderedStrategies = {}
 local tooltipStates = {}
+-- Midnight: some values are secret (in combat, in instances), and testing or comparing one throws
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
 end
@@ -18,8 +19,7 @@ local function CheckFrameName(name, data)
     return string.find(data.focus:GetName(), name)
 end
 
--- In combat, aura data can be secret, and touching it from addon code throws. The tooltip hook
--- runs on every tooltip refresh, so do the whole read inside pcall and give up quietly instead.
+-- Aura data can be secret in combat, so read it inside pcall and fail quietly
 local function GetAuraSpellId(getAuraData, ...)
     local ok, spellId = pcall(function(...)
         local aura = getAuraData(...)
@@ -100,11 +100,9 @@ local function GetRaiderIoUrl(dataSources)
 end
 
 
--- Armory and Raider.IO URLs use the realm's slug: lowercase, spaces as hyphens, apostrophes and hyphens
--- dropped ("Area 52" -> area-52, "Lightning's Blade" -> lightnings-blade, "Azjol-Nerub" -> azjolnerub).
--- Unit names carry the realm without spaces or hyphens ("Area52", "Lightning'sBlade", "AzjolNerub"). For
--- the player's own realm the real name is known; for others, word breaks are guessed from capitals and
--- digits, which can't tell a hyphen from a space, so a realm like Azjol-Nerub comes out as azjol-nerub.
+-- Armory and Raider.IO realm slugs: lowercase, spaces as hyphens, apostrophes and hyphens dropped
+-- ("Lightning's Blade" -> lightnings-blade). Unit names drop spaces ("Area52"), so for other realms word
+-- breaks are guessed from capitals and digits, which turns Azjol-Nerub into azjol-nerub.
 local function GetRealmSlug(realm)
     if not realm or realm == "" or realm == GetNormalizedRealmName() then
         realm = GetRealmName()
@@ -132,7 +130,6 @@ end
 
 function strategies.armory.GetArmoryFromTooltip(data)
     if not data.tooltip then return end
-    -- in instances unit info can be secret, and testing a secret value throws, so check for that first
     local _, unit = data.tooltip:GetUnit()
     if IsSecret(unit) or not unit then return end
     local isPlayer = UnitIsPlayer(unit)
@@ -163,9 +160,8 @@ function strategies.armory.GetArmoryFromLfgApplicant(data)
 end
 
 
--- Bonus IDs decide which version of an item a link is (item level, upgrade track, sockets, tertiary
--- stats...), so pass them on for Wowhead to show that exact version. In an item string, field 13 is
--- the number of bonus IDs and the bonus IDs follow it: https://warcraft.wiki.gg/wiki/ItemLink
+-- Bonus IDs pick the exact item version (item level, upgrade track, sockets...). Field 13 of the item
+-- string is their count, and the IDs follow it: https://warcraft.wiki.gg/wiki/ItemLink
 local function GetItemVariant(link)
     if not IsRetail() or IsForever() then return "" end
     local itemString = link:match("item:([^|]+)")
@@ -195,9 +191,7 @@ local function GetFromLink(link)
 end
 
 
--- The hooked state of the tooltips that describe what the mouse is on. ItemRefTooltip, the window a
--- clicked chat link opens, stays open, so it only counts while the mouse is over it. GameTooltip counts
--- unless GetDataSources found it stale.
+-- ItemRefTooltip (a clicked chat link) stays open, so it only counts under the mouse
 local function GetActiveTooltipStates(data)
     local states = {}
     if ItemRefTooltip:IsShown() and ItemRefTooltip:IsMouseOver() and tooltipStates[ItemRefTooltip] then
@@ -253,11 +247,8 @@ function strategies.wowhead.GetSpellFromTooltip(data)
 end
 
 
--- On retail and MoP Classic, a tooltip carries data saying what it shows (type) and its ID. Reading that
--- covers any frame that shows a GameTooltip, including other addons' frames, without knowing the frame.
--- Items are left to GetItemFromTooltip, which uses the item link and keeps its bonus IDs. Units are left
--- to the NPC and Armory strategies. Types come from the TooltipDataType enum in Blizzard's lua:
--- https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/TooltipInfoSharedDocumentation.lua
+-- On retail and MoP Classic a tooltip's data says what it shows, which covers any frame, other addons'
+-- too. Items are left to GetItemFromTooltip (it keeps bonus IDs), units to the NPC and Armory strategies.
 local tooltipDataHandlers = {}
 do
     local function AddHandler(typeName, handler)
@@ -294,7 +285,6 @@ end
 
 function strategies.wowhead.GetFromTooltipData(data)
     if not (IsRetail() or IsMop()) or not data.tooltip or not data.tooltip.GetTooltipData then return end
-    -- in combat the data can be secret, and touching secret values from addon code throws
     local ok, id, linkType = pcall(function()
         local tooltipData = data.tooltip:GetTooltipData()
         if not tooltipData or IsSecret(tooltipData.type) or IsSecret(tooltipData.id) or IsSecret(tooltipData.guid) then return end
@@ -374,13 +364,9 @@ end
 function strategies.wowhead.GetRuneEnchantmentFromRuneFocus(data)
     if not (IsClassic() and CheckFrameName("EngravingFrameScrollFrameButton%d+", data)) then return end
     local abilityID = data.focus.skillLineAbilityID
-
-    -- loop through all runes to find the one with the matching skillLineAbilityID
+    -- no direct lookup from skillLineAbilityID to the rune's spell, so search all runes
     for _, category in ipairs(C_Engraving.GetRuneCategories(true, true)) do
         for _, rune in ipairs(C_Engraving.GetRunesForCategory(category, true)) do
-
-            -- return the first spell ID from the list, couldn't find a better way to convert the skillLineAbilityID
-            -- to the rune
             if rune.skillLineAbilityID == abilityID and #rune.learnedAbilitySpellIDs > 0 then
                 return rune.learnedAbilitySpellIDs[1], "spell"
             end
@@ -403,7 +389,7 @@ function strategies.wowhead.GetTrackerFromFocus(data)
         return parent.id, "quest"
     end
 
-    -- handled in GetTradingPostActivityFromTracker because i'm still not refactoring this right now
+    -- left to GetTradingPostActivityFromTracker
     if name == "MonthlyActivitiesObjectiveTracker" then
         return
     end
@@ -506,7 +492,7 @@ end
 
 
 -- The wardrobe (Blizzard_Collections) loads when first opened, so WardrobeCollectionFrame can be missing.
--- Outside the wardrobe tooltipSourceIndex is nil, so these only act while a wardrobe tooltip is shown.
+-- tooltipSourceIndex is only set while a wardrobe tooltip shows.
 local function GetWardrobeTooltipSourceIndex()
     return WardrobeCollectionFrame and WardrobeCollectionFrame.tooltipSourceIndex
 end
@@ -641,11 +627,8 @@ function strategies.wowheadTradingPostActivity.GetTradingPostActivityFromTracker
     if (parent and parent.parentModule and parent.parentModule:GetName() == "MonthlyActivitiesObjectiveTracker" and parent.id) then return parent.id end
 end
 
--- Strategies are tried in this order and the first one that finds something wins. A plain pairs() over
--- the strategy tables would visit them in hash order, which shifts whenever one is added or renamed.
--- Strategies for a specific frame under the mouse come first, then what the tooltip shows, then frames
--- that merely carry a generic field such as itemID. NPCs from the tooltip come last, as a unit tooltip is
--- the one most likely to still be fading out from something else.
+-- First match wins; pairs() order isn't stable. Tooltip units go last, as a unit tooltip is the
+-- likeliest to be fading from something else.
 local strategyOrder = {
     wowhead = {
         -- specific frames

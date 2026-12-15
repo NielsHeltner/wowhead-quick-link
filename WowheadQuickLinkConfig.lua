@@ -1,8 +1,7 @@
 local addonName, nameSpace = ...
 
 
--- Game flavor checks, shared with the other files through the addon namespace. None of these change while
--- the game runs, so they are worked out once.
+-- Game flavor checks, shared through the namespace
 local isRetail = WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
 local isClassic = WOW_PROJECT_ID == WOW_PROJECT_CLASSIC
 local isBCC = WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC
@@ -19,26 +18,22 @@ function nameSpace.IsForever() return isForever end
 
 
 local function HandleDefaultBindings(binding_name, default_key)
-    -- get existing binding info
     local bind1, bind2 = GetBindingKey(binding_name)
     local action = GetBindingAction(default_key)
 
-    -- check if binds have been set by the user or the default key is used anywhere else
+    -- only if the user hasn't bound it and the key is free
     if bind1 == nil and bind2 == nil and action == "" then
-        -- neither bind has been set by the user and the default key isn't in use, so set the default key
         SetBinding(default_key, binding_name)
     end
 end
 
 
 local function SetDefaultBindings()
-    -- first value is the name attribute of each from Bindings.xml
+    -- binding names from Bindings.xml
     HandleDefaultBindings("WOWHEAD_QUICK_LINK_NAME", "CTRL-C")
     HandleDefaultBindings("WOWHEAD_QUICK_LINK_RAIDERIO_NAME", "CTRL-SHIFT-C")
 
     SaveBindings(GetCurrentBindingSet())
-
-    -- prevent setup from running again
     WowheadQuickLinkCfg.default_bindings_set = true
 end
 
@@ -58,9 +53,8 @@ frame:SetScript("OnEvent", function(self, event, arg1)
         frame:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         frame:UnregisterEvent("PLAYER_LOGIN")
-        -- check if binding setup has run before
         if WowheadQuickLinkCfg.default_bindings_set == nil then
-            -- bindings can't be changed in combat (e.g. after a /reload mid-fight), so wait until it ends
+            -- bindings can't change in combat (e.g. /reload mid-fight)
             if InCombatLockdown() then
                 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
             else

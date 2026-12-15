@@ -1,7 +1,7 @@
 local addonName, nameSpace = ...
 local IsClassic, IsBCC, IsMop, IsForever = nameSpace.IsClassic, nameSpace.IsBCC, nameSpace.IsMop, nameSpace.IsForever
 
--- the regular site, also for any game version without its own section below
+-- retail, and the fallback for versions not listed below
 nameSpace.baseWowheadUrl = "https://%swowhead.com/%s=%s%s"
 if IsClassic() then
     nameSpace.baseWowheadUrl = "https://%swowhead.com/classic/%s=%s%s"
@@ -40,9 +40,8 @@ local function CreateUrl(dataSources, strategies)
     end
 end
 
--- A tooltip that is fading out still reports what it last showed. Since 12.1 the target frame's
--- buffs and debuffs use their own tooltip that addons can't read, so hovering one leaves
--- GameTooltip fading out with the target's unit, which would give an Armory link instead.
+-- A fading tooltip still reports what it showed: since 12.1, hovering a target-frame buff leaves
+-- GameTooltip fading with the target's unit, giving an Armory link instead of the spell.
 local function IsTooltipStale(tooltip)
     if not tooltip:IsShown() then return true end
     local ok, owner = pcall(tooltip.GetOwner, tooltip)
@@ -54,7 +53,7 @@ end
 local function GetDataSources()
     local focus = {}
     local foci = GetMouseFoci()
-    -- addon code can't read the fields of a forbidden frame, so treat one as nothing under the mouse
+    -- a forbidden frame's fields can't be read
     if foci[1] and not foci[1]:IsForbidden() then
         focus = foci[1]
     end
@@ -80,9 +79,8 @@ local function HidePopup(editBox)
     editBox:GetParent():Hide()
 end
 
--- Blizzard's popups (StaticPopup1-4) are shared by every dialog and their edit box scripts are never
--- reset, so replacing them would break later popups (e.g. Enter in "type DELETE to confirm"). Enter and
--- Escape go through the dialog's own keys below, and closing on Ctrl+C is a hook that only acts on ours.
+-- The popup frames are shared and their edit box scripts never reset, so don't replace them:
+-- use the dialog's keys, and hook Ctrl+C only for ours.
 local hookedEditBoxes = {}
 local function HookCopyToClose(editBox)
     if hookedEditBoxes[editBox] then return end
@@ -113,7 +111,7 @@ StaticPopupDialogs[popupName] = {
     EditBoxOnEnterPressed = HidePopup,
     EditBoxOnEscapePressed = HidePopup,
     hasEditBox = true,
-    -- no limit, as URLs can be long, and the edit box may still have the limit of the last dialog that used it
+    -- no limit, or the shared edit box keeps the last dialog's
     maxLetters = 0,
     editBoxWidth = 240,
     timeout = 0,
