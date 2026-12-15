@@ -2,6 +2,7 @@
 ## Interface-Classic: 11509
 ## Interface-BCC: 20506
 ## Interface-Mists: 50504
+## Interface-Forever: 16001
 ## Version: @project-version@
 ## Title: Wowhead Quick Link
 ## Notes: Mouse over and press CTRL-C on (almost) anything to generate a Wowhead link.
