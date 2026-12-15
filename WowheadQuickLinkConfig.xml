@@ -25,9 +25,10 @@
         </KeyValues>
       </Frame>
 
+      <!-- where Blizzard puts it on its own dialog-bordered popups (RolePollPopup) -->
       <Button parentKey="CloseButton" inherits="UIPanelCloseButton">
         <Anchors>
-          <Anchor point="TOPRIGHT" x="-5" y="-5"/>
+          <Anchor point="TOPRIGHT" x="-2" y="-2"/>
         </Anchors>
       </Button>
 
