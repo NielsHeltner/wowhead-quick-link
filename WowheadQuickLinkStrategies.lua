@@ -452,15 +452,13 @@ end
 
 function strategies.wowhead.GetBattlePetFromFocus(data)
     if not IsRetail() then return end
-
-    if not (data and data.focus) then return end
-    if not data.focus.petID then
-        if not (data.focus.GetParent and type(data.focus.GetParent) == "function") then return end
+    local petId = data.focus.petID
+    if not petId and data.focus.GetParent then
         local parent = data.focus:GetParent()
-        if not (parent and parent.petID) then return end
+        petId = parent and parent.petID
     end
+    if not petId then return end
 
-    local petId = data.focus.petID or data.focus:GetParent().petID
     local id
     if type(petId) == "string" then
         id = select(11, C_PetJournal.GetPetInfoByPetID(petId))
@@ -552,7 +550,7 @@ end
 
 
 function strategies.wowhead.GetRetailFactionFromFocus(data)
-    if not IsRetail() or not data.focus or not data.focus.factionID then return end
+    if not IsRetail() or not data.focus.factionID then return end
     return data.focus.factionID, "faction"
 end
 
