@@ -348,8 +348,9 @@ end
 
 
 function strategies.wowhead.GetBattlePetFromAuctionHouse(data)
-    if not data.focus.itemKey and (not data.focus.GetRowData or not data.focus:GetRowData().itemKey) then return end
-    local itemKey = data.focus.itemKey or data.focus:GetRowData().itemKey
+    local row = data.focus.GetRowData and data.focus:GetRowData()
+    local itemKey = data.focus.itemKey or (row and row.itemKey)
+    if not itemKey then return end
     return select(4, C_PetJournal.GetPetInfoBySpeciesID(itemKey.battlePetSpeciesID)), "npc"
 end
 
