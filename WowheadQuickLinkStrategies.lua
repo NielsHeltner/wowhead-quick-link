@@ -504,18 +504,32 @@ function strategies.wowhead.GetToyCollectionItemFromFocus(data)
 end
 
 
+-- The wardrobe (Blizzard_Collections) loads when first opened, so WardrobeCollectionFrame can be missing.
+-- Outside the wardrobe tooltipSourceIndex is nil, so these only act while a wardrobe tooltip is shown.
+local function GetWardrobeTooltipSourceIndex()
+    return WardrobeCollectionFrame and WardrobeCollectionFrame.tooltipSourceIndex
+end
+
+
 function strategies.wowhead.GetTransmogCollectionItemFromFocus(data)
-    if not data.focus.visualInfo or not WardrobeCollectionFrame.tooltipSourceIndex then return end
-    local selectedAppearance = data.focus.visualInfo.visualID
-    local selectedStyle = WardrobeCollectionFrame.tooltipSourceIndex
-    return CollectionWardrobeUtil.GetSortedAppearanceSources(selectedAppearance)[selectedStyle].itemID, "item"
+    local selectedStyle = GetWardrobeTooltipSourceIndex()
+    if not data.focus.visualInfo or not selectedStyle then return end
+    local appearanceSources = CollectionWardrobeUtil.GetSortedAppearanceSources(data.focus.visualInfo.visualID)
+    if not appearanceSources then return end
+
+    -- the same index Blizzard's tooltip uses when cycling through the sources
+    local source = appearanceSources[CollectionWardrobeUtil.GetValidIndexForNumSources(selectedStyle, #appearanceSources)]
+    if not source then return end
+    return source.itemID, "item"
 end
 
 
 function strategies.wowhead.GetTransmogSetItemFromFocus(data)
-    if not data.focus.sourceID or not WardrobeCollectionFrame.tooltipSourceIndex then return end
-    local selectedAppearance = C_TransmogCollection.GetAppearanceInfoBySource(data.focus.sourceID).appearanceID
-    local selectedStyle = WardrobeCollectionFrame.tooltipSourceIndex
+    local selectedStyle = GetWardrobeTooltipSourceIndex()
+    if not data.focus.sourceID or not selectedStyle then return end
+    local appearanceInfo = C_TransmogCollection.GetAppearanceInfoBySource(data.focus.sourceID)
+    if not appearanceInfo then return end
+    local selectedAppearance = appearanceInfo.appearanceID
 
     local appearanceSources = C_TransmogCollection.GetAppearanceSources(selectedAppearance)
     if not appearanceSources then return end
