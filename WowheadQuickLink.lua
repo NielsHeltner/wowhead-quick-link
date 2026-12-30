@@ -82,7 +82,7 @@ end
 -- The popup frames are shared and their edit box scripts never reset, so don't replace them:
 -- use the dialog's keys, and hook Ctrl+C only for ours.
 local hookedEditBoxes = {}
-local function HookCopyToClose(editBox)
+local function HookEditBox(editBox)
     if hookedEditBoxes[editBox] then return end
     hookedEditBoxes[editBox] = true
     editBox:HookScript("OnKeyUp", function(editBox, key)
@@ -92,6 +92,14 @@ local function HookCopyToClose(editBox)
             or (IsKeyDown("C") and (key == "LCTRL" or key == "RCTRL"))
         then
             HidePopup(editBox)
+        end
+    end)
+    editBox:HookScript("OnTextChanged", function(editBox)
+        local dialog = editBox:GetParent()
+        if dialog.which ~= popupName or not dialog:IsShown() then return end
+        if dialog.data and editBox:GetText() ~= dialog.data then
+            editBox:SetText(dialog.data)
+            editBox:HighlightText()
         end
     end)
 end
@@ -104,7 +112,7 @@ StaticPopupDialogs[popupName] = {
         local editBox = self.EditBox or self.editBox
         if not editBox then return end
 
-        HookCopyToClose(editBox)
+        HookEditBox(editBox)
         editBox:SetText(data)
         editBox:HighlightText()
     end,
