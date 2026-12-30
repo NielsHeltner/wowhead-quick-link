@@ -42,7 +42,7 @@ local regions = {
 local function GetWowheadUrl(dataSources)
     for _, strategy in ipairs(orderedStrategies.wowhead) do
         local id, linkType = strategy(dataSources)
-        if id and linkType then
+        if not IsSecret(id) and id and linkType then
             local typeStr
             if linkType == "npc" then
                 typeStr = linkType:upper()
@@ -179,6 +179,45 @@ local function GetItemVariant(link)
 end
 
 
+local linkTypes = {
+    item = "item",
+    spell = "spell",
+    enchant = "spell",
+    mount = "spell",
+    quest = "quest",
+    questie = "quest",
+    achievement = "achievement",
+    currency = "currency",
+}
+
+
+local function GetNpcFromGuid(guid)
+    if IsSecret(guid) or type(guid) ~= "string" then return end
+    local id = guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)") or guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+    if id then return id, "npc" end
+end
+
+
+local function GetFromAnyLink(link)
+    if IsSecret(link) or type(link) ~= "string" then return end
+    link = link:match("|H(.-)|h") or link
+    local linkType, id = link:match("^(%a+):(%d+)")
+    if linkType == "item" then
+        return id .. GetItemVariant(link), "item"
+    end
+    if linkType == "battlepet" then
+        return select(4, C_PetJournal.GetPetInfoBySpeciesID(tonumber(id))), "npc"
+    end
+    if linkTypes[linkType] then
+        return id, linkTypes[linkType]
+    end
+    local recipeID = link:match("^trade:[^:]+:(%d+)")
+    if recipeID then return recipeID, "spell" end
+    local guid = link:match("^unit:([^:|]+)")
+    if guid then return GetNpcFromGuid(guid) end
+end
+
+
 local function GetFromLink(link)
     if not link then return end
     local _, _, linkType, id = link:find("%|?H?(%a+):(%d+)")
@@ -204,10 +243,28 @@ local function GetActiveTooltipStates(data)
 end
 
 
+local hoveredChatLink, hoveredChatFrame
+if EventRegistry and EventRegistry.RegisterCallback then
+    local owner = {}
+    EventRegistry:RegisterCallback("ChatFrame.OnHyperlinkEnter", function(_, chatFrame, link)
+        hoveredChatLink, hoveredChatFrame = link, chatFrame
+    end, owner)
+    EventRegistry:RegisterCallback("ChatFrame.OnHyperlinkLeave", function()
+        hoveredChatLink, hoveredChatFrame = nil, nil
+    end, owner)
+end
+
+
+function strategies.wowhead.GetHyperlinkFromChat()
+    if not hoveredChatFrame or not hoveredChatFrame:IsMouseOver() then return end
+    return GetFromAnyLink(hoveredChatLink)
+end
+
+
 function strategies.wowhead.GetHyperlinkFromTooltip(data)
     for _, tooltip in ipairs(GetActiveTooltipStates(data)) do
         if tooltip.hyperlink then
-            return GetFromLink(tooltip.hyperlink)
+            return GetFromAnyLink(tooltip.hyperlink)
         end
     end
 end
@@ -359,6 +416,7 @@ function strategies.wowhead.GetQuestFromQuestieFrame(data)
     if type(data.focus.data) ~= "table" then return end
     if data.focus.data.QuestData then return data.focus.data.QuestData.Id, "quest" end
     if data.focus.data.npcData then return data.focus.data.npcData.id, "npc" end
+    if data.focus.data.objectData then return data.focus.data.objectData.id, "object" end
 end
 
 function strategies.wowhead.GetRuneEnchantmentFromRuneFocus(data)
@@ -415,11 +473,162 @@ end
 
 function strategies.wowhead.GetNpcFromTooltip(data)
     if not data.tooltip then return end
-    local _, unit = data.tooltip:GetUnit()
-    if IsSecret(unit) or not unit then return end
+    local _, unit, tooltipGuid = data.tooltip:GetUnit()
+    if IsSecret(unit) then return end
+    if not unit then return GetNpcFromGuid(tooltipGuid) end
     local guid = UnitGUID(unit)
     if IsSecret(guid) or not guid then return end
     return select(6, strsplit("-", guid)), "npc"
+end
+
+
+local function GetTooltipTitle(tooltip)
+    local line = tooltip.TextLeft1 or (tooltip.GetName and tooltip:GetName() and _G[tooltip:GetName() .. "TextLeft1"])
+    local title = line and line:GetText()
+    if IsSecret(title) or type(title) ~= "string" then return end
+    title = title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
+    title = title:gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|n.*", ""):gsub("\n.*", "")
+    title = title:gsub("^%s+", ""):gsub("%s+$", "")
+    if title ~= "" then return title end
+end
+
+
+local titleTooltipTypes = {}
+for _, typeName in ipairs({ "Macro", "PetAction", "Flyout", "Totem" }) do
+    local dataType = Enum and Enum.TooltipDataType and Enum.TooltipDataType[typeName]
+    if dataType then titleTooltipTypes[dataType] = true end
+end
+
+
+function strategies.wowhead.GetSpellOrItemFromTooltipTitle(data)
+    if not data.tooltip or not data.tooltip.GetTooltipData then return end
+    local tooltipData = data.tooltip:GetTooltipData()
+    if not tooltipData or IsSecret(tooltipData.type) or not titleTooltipTypes[tooltipData.type] then return end
+    local title = GetTooltipTitle(data.tooltip)
+    if not title then return end
+    local spell = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(title)
+    if spell and spell.spellID then return spell.spellID, "spell" end
+    local itemID = C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(title)
+    if itemID then return itemID, "item" end
+end
+
+
+local idFields = {
+    { "quest", "questID", "questId" },
+    { "item", "itemID", "itemId" },
+    { "spell", "recipeID", "recipeId", "spellID", "spellId" },
+    { "npc", "npcID", "npcId", "creatureID", "creatureId" },
+    { "object", "objectID", "objectId" },
+    { "achievement", "achievementID", "achievementId" },
+    { "currency", "currencyID", "currencyId" },
+    { "faction", "factionID", "factionId" },
+}
+local linkFields = { "link", "itemLink", "hyperlink", "spellLink", "questLink" }
+local nestedFields = { "info", "data", "recipeInfo", "elementData" }
+
+
+local function GetFromFields(source, depth)
+    if IsSecret(source) or type(source) ~= "table" then return end
+    for _, field in ipairs(linkFields) do
+        local id, linkType = GetFromAnyLink(source[field])
+        if id then return id, linkType end
+    end
+    for _, fields in ipairs(idFields) do
+        for i = 2, #fields do
+            local value = source[fields[i]]
+            if not IsSecret(value) then
+                local id = (type(value) == "number" or type(value) == "string") and tonumber(value)
+                if id and id > 0 then return id, fields[1] end
+            end
+        end
+    end
+    if depth == 0 then return end
+    for _, field in ipairs(nestedFields) do
+        local id, linkType = GetFromFields(source[field], depth - 1)
+        if id then return id, linkType end
+    end
+end
+
+
+local function GetElementData(frame)
+    if not frame or type(frame.GetElementData) ~= "function" then return end
+    return frame:GetElementData()
+end
+
+
+local function GetFromFrameFields(frame)
+    local ok, id, linkType = pcall(function()
+        local id, linkType = GetFromFields(frame, 2)
+        if id then return id, linkType end
+        return GetFromFields(GetElementData(frame), 2)
+    end)
+    if ok and id then return id, linkType end
+end
+
+
+local function GetFocusParent(data)
+    local parent = data.focus.GetParent and data.focus:GetParent()
+    if not parent or parent == UIParent or parent == WorldFrame or parent:IsForbidden() then return end
+    return parent
+end
+
+
+function strategies.wowhead.GetFromFocusFields(data)
+    return GetFromFrameFields(data.focus)
+end
+
+
+function strategies.wowhead.GetFromParentFields(data)
+    local parent = GetFocusParent(data)
+    if not parent then return end
+    return GetFromFrameFields(parent)
+end
+
+
+function strategies.wowhead.GetQuestFromBtWQuests(data)
+    local item = data.focus.item
+    if type(item) ~= "table" or type(item.GetType) ~= "function" or type(item.GetID) ~= "function" then return end
+    local ok, itemType, id = pcall(function() return item:GetType(), item:GetID() end)
+    if not ok or type(id) ~= "number" then return end
+    if itemType == "quest" or itemType == "npc" or itemType == "object" then return id, itemType end
+end
+
+
+local function IsPlayerTooltip(tooltip)
+    if not tooltip.GetUnit then return false end
+    local _, unit, guid = tooltip:GetUnit()
+    if IsSecret(unit) or IsSecret(guid) then return true end
+    if type(guid) == "string" then return guid:find("^Player%-") ~= nil end
+    if not unit then return false end
+    local isPlayer = UnitIsPlayer(unit)
+    return IsSecret(isPlayer) or isPlayer
+end
+
+
+local function GetSearchTitle(data)
+    if data.tooltip then
+        if IsPlayerTooltip(data.tooltip) then return end
+        local title = GetTooltipTitle(data.tooltip)
+        if title then return title end
+    end
+    if type(data.focus.tooltipTitle) == "string" and not IsSecret(data.focus.tooltipTitle) then
+        return data.focus.tooltipTitle
+    end
+    local ok, elementData = pcall(GetElementData, data.focus)
+    if ok and type(elementData) == "table" and elementData.bossID and type(elementData.name) == "string" then
+        return elementData.name
+    end
+end
+
+
+local function GetWowheadSearchUrl(dataSources)
+    local title = GetSearchTitle(dataSources)
+    if not title or title == "" then return end
+    local query = title:gsub("[^%w%-_%.~ ]", function(char)
+        return string.format("%%%02X", char:byte())
+    end):gsub(" +", "+")
+    return "Wowhead Search",
+        string.format(nameSpace.baseWowheadUrl, WowheadQuickLinkCfg.prefix, "search?q", query, WowheadQuickLinkCfg.suffix)
 end
 
 
@@ -631,9 +840,11 @@ end
 -- likeliest to be fading from something else.
 local strategyOrder = {
     wowhead = {
+        "GetHyperlinkFromChat",
         -- specific frames
         "GetQuestFromQuestieTracker",
         "GetQuestFromQuestieFrame",
+        "GetQuestFromBtWQuests",
         "GetFromMistsWatchTitleFocus",
         "GetQuestFromClassicLogTitleFocus",
         "GetRuneEnchantmentFromRuneFocus",
@@ -664,12 +875,15 @@ local strategyOrder = {
         "GetAuraFromTooltip",
         "GetSpellFromTooltip",
         "GetFromTooltipData",
+        "GetSpellOrItemFromTooltipTitle",
         -- frames with a generic field
         "GetQuestFromFocus",
         "GetSpellFromFocus",
         "GetToyCollectionItemFromFocus",
+        "GetFromFocusFields",
         -- units in the tooltip
         "GetNpcFromTooltip",
+        "GetFromParentFields",
     },
     wowheadAzEs = {
         "GetAzEsFromNeckList",
@@ -700,7 +914,7 @@ for group, names in pairs(strategyOrder) do
 end
 
 -- Wowhead first, the Armory only when nothing on Wowhead matched
-nameSpace.strategies = { GetWowheadUrl, GetWowheadAzEsUrl, GetWowheadTradingPostActivityUrl, GetArmoryUrl }
+nameSpace.strategies = { GetWowheadUrl, GetWowheadAzEsUrl, GetWowheadTradingPostActivityUrl, GetArmoryUrl, GetWowheadSearchUrl }
 nameSpace.altStrategies = { GetRaiderIoUrl }
 
 
